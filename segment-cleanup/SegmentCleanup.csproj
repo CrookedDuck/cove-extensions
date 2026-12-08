@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Cove.SegmentCleanup</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../cove/src/Cove.Plugins/Cove.Plugins.csproj" Private="false" ExcludeAssets="runtime" />
+    <None Include="extension.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="dist/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

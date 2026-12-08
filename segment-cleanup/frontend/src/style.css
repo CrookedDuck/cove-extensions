@@ -1,0 +1,16 @@
+.sc-panel { display: grid; gap: .75rem; }
+.sc-panel p { margin: 0; }
+.sc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.sc-tools label, .sc-video-name { display: inline-flex; gap: .45rem; align-items: center; }
+.sc-tools input:not([type="checkbox"]), .sc-tools button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: .4rem;
+  padding: .35rem .65rem;
+}
+.sc-tools button:disabled { opacity: .5; }
+.sc-delete, .sc-panel [role="alert"] { color: #ee7b7b; }
+.sc-video { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding-top: .55rem; }
+.sc-video details { margin: .25rem 0 0 1.15rem; }
+.sc-video ul { list-style: disc; padding-left: 1.3rem; }

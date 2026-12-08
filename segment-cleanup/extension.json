@@ -1,0 +1,14 @@
+{
+  "id": "io.github.crookedduck.segment-cleanup",
+  "name": "Segment Cleanup",
+  "version": "0.1.0",
+  "description": "Preview and repair video segment timestamps.",
+  "author": "CrookedDuck",
+  "kind": "extension",
+  "categories": ["video", "tools"],
+  "minCoveVersion": "1.5.1",
+  "entryDll": "Cove.SegmentCleanup.dll",
+  "jsBundle": "dist/bundle.js",
+  "cssBundle": "dist/bundle.css",
+  "sharedAssemblies": ["Cove.Plugins"]
+}
