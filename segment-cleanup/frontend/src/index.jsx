@@ -146,3 +146,5 @@ export function SegmentCleanupPanel() {
       }} />)}
   </section>;
 }
+
+export default { components: { SegmentCleanupPanel } };

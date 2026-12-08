@@ -7,7 +7,7 @@ public sealed class SegmentCleanupExtension : IExtension, IUIExtension
 {
     public string Id => "io.github.crookedduck.segment-cleanup";
     public string Name => "Segment Cleanup";
-    public string Version => "0.1.0";
+    public string Version => "0.1.1";
     public string Description => "Preview and repair video segment timestamps.";
     public string Author => "CrookedDuck";
     public string Url => "https://github.com/CrookedDuck/cove-extensions";
