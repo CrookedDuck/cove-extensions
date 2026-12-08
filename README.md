@@ -2,7 +2,7 @@
 
 ## Segment Cleanup
 
-Build and install **Segment Cleanup** into Cove, then open its panel in **Settings → Extensions**. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
+After installing **Segment Cleanup**, open **Settings → Extensions → Installed Extensions** (`/settings/extensions/installed`). Check that Segment Cleanup is enabled, then scroll past the installed-extension cards to the **Segment Cleanup** panel. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
 
 The preview shows these actions:
 
