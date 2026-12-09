@@ -7,7 +7,7 @@ public sealed class SegmentCleanupExtension : IExtension, IUIExtension
 {
     public string Id => "io.github.crookedduck.segment-cleanup";
     public string Name => "Segment Cleanup";
-    public string Version => "0.1.1";
+    public string Version => "0.1.2";
     public string Description => "Preview and repair video segment timestamps.";
     public string Author => "CrookedDuck";
     public string Url => "https://github.com/CrookedDuck/cove-extensions";
@@ -15,9 +15,16 @@ public sealed class SegmentCleanupExtension : IExtension, IUIExtension
 
     public void ConfigureServices(IServiceCollection services, ExtensionContext context) { }
 
+    private const string SettingsTab = "segment-cleanup";
+
+    // Its own entry under Settings → Extensions (route /settings/segment-cleanup),
+    // holding the panel, instead of a panel below the installed-extension list.
     public UIManifest GetUIManifest() => new()
     {
+        SettingsTabs = [new UISettingsTab(
+            SettingsTab, Name, Id, Order: 280, Icon: "layers",
+            Description: "Preview and repair video segment timestamps.")],
         SettingsPanels = [new UISettingsPanel(
-            $"{Id}:settings", Name, Id, "SegmentCleanupPanel", 280, "extensions")]
+            $"{Id}:settings", Name, Id, "SegmentCleanupPanel", 280, SettingsTab)]
     };
 }
