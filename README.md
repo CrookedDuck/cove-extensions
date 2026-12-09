@@ -48,3 +48,7 @@ Install the .NET 10 SDK and `zip`. This extension references the `Cove.Sdk` NuGe
 The zip holds `CadenceSend.dll`, `extension.json` and the JavaScript bundle `assets/cadence-send.mjs` (the button handler and settings panel). Cove supplies its own SDK assemblies at load time.
 
 The browser side (CORS, Chrome's local network rules, the fallback tab) is tested in Cadence Studio's `tests/browser/test_cove_extension_send.py`, which loads `assets/cadence-send.mjs` from a `cove-extensions` checkout next to `cadence-studio`.
+
+## Auto PMV Maker
+
+**Auto PMV Maker** creates song-led PMVs from Cove videos, rendered by a companion (FFmpeg on Linux, DaVinci Resolve Studio on Windows). Its settings are under **Settings → Extensions → Auto PMV Maker** (`/settings/auto-pmv-maker`). The extension, its companion, the Cove UI patch and the checks live in [`auto-pmv-maker/`](auto-pmv-maker/README.md); see that README for setup, Linux and Docker use, and the build. Like Segment Cleanup, the build expects a Cove checkout in a sibling directory named `cove`.

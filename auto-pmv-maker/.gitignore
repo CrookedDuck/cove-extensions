@@ -1,0 +1,13 @@
+bin/
+obj/
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+*.reserve
+artifacts/
+validated-version.json
+.companion-token
+
+# The built UI bundle is committed (the repository root ignores dist/).
+!/src/PmvMaker/dist/
