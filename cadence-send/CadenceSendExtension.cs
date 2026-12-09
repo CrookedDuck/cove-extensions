@@ -13,12 +13,16 @@ namespace CadenceSend;
 public sealed class CadenceSendExtension : CoveExtensionBase
 {
     private static readonly string[] Videos = ["video"];
+    private const string SettingsTab = "cadence-send";
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
         .AddAction("send-to-cadence", "Send to Cadence", "toolbar", Videos,
             icon: "send", handlerName: "sendToCadence", order: 50, suppressSuccessAlert: false)
         .AddAction("send-selected-to-cadence", "Send to Cadence", "bulk", Videos,
             icon: "send", handlerName: "sendToCadence", order: 50, suppressSuccessAlert: false)
-        .AddSettingsPanel(new UISettingsPanel("cadence-address", "Send to Cadence", Id, "CadenceSettings"))
+        // Its own entry under Settings → Extensions (route /settings/cadence-send).
+        .AddSettingsTab(SettingsTab, "Send to Cadence", icon: "upload",
+            description: "Cadence's address as your browser reaches it, with a connection test.")
+        .AddSettingsSection(SettingsTab, "Send to Cadence", "CadenceSettings", id: "cadence-address")
         .Build();
 }

@@ -1,7 +1,7 @@
 {
   "id": "studio.cadence.send",
   "name": "Send to Cadence",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Adds a Send to Cadence button to videos (and to selected videos) that hands them to Cadence Studio on this computer.",
   "author": "Cadence Studio",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/cadence-send",

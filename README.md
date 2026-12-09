@@ -2,7 +2,7 @@
 
 ## Segment Cleanup
 
-After installing **Segment Cleanup**, open **Settings → Extensions → Installed Extensions** (`/settings/extensions/installed`). Check that Segment Cleanup is enabled, then scroll past the installed-extension cards to the **Segment Cleanup** panel. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
+After installing **Segment Cleanup**, open **Settings → Extensions → Segment Cleanup** (`/settings/segment-cleanup`). The entry appears while the extension is enabled. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
 
 The preview shows these actions:
 
@@ -28,7 +28,7 @@ Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install f
 ### Install
 
 1. In Cove, open **Settings → Extensions → Discover → ⋯ → Install from ZIP** and pick `cadence-send/artifacts/CadenceSend.zip` (see the build steps below).
-2. In the extension's settings panel (**Send to Cadence**), enter Cadence's address as your browser reaches it (default `http://127.0.0.1:8765`) and press **Test**.
+2. Open **Settings → Extensions → Send to Cadence** (`/settings/cadence-send`), enter Cadence's address as your browser reaches it (default `http://127.0.0.1:8765`) and press **Test**.
 3. In Cadence, **Settings → Connections → Cove** must hold Cove's URL. If you open Cove in the browser under another address (for example a host name instead of the IP address Cadence uses), put that address in **Cove address in the browser**. Cadence takes sends from these two addresses only.
 
 ### How a send reaches Cadence
