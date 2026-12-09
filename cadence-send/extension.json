@@ -1,0 +1,34 @@
+{
+  "id": "studio.cadence.send",
+  "name": "Send to Cadence",
+  "version": "0.1.0",
+  "description": "Adds a Send to Cadence button to videos (and to selected videos) that hands them to Cadence Studio on this computer.",
+  "author": "Cadence Studio",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/cadence-send",
+  "kind": "extension",
+  "categories": [
+    "tools"
+  ],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "CadenceSend.dll",
+  "jsBundle": "assets/cadence-send.mjs",
+  "dependencies": {},
+  "externalDependencies": [
+    {
+      "id": "cadence-studio",
+      "name": "Cadence Studio",
+      "kind": "service",
+      "required": true,
+      "description": "Cadence Studio running on the computer where you open Cove in the browser (normally http://127.0.0.1:8765).",
+      "url": "https://github.com/CrookedDuck/cadence-studio"
+    }
+  ],
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": {
+    "network": [],
+    "scraperRuntime": [],
+    "downloaderRuntime": []
+  }
+}
