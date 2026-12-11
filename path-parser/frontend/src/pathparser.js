@@ -85,8 +85,8 @@ export async function applyAll(post, kind, onProgress, signal) {
   return { updated, scanned };
 }
 
-/** "anna-maria" or "zoe_unknown" → "Anna Maria", the name a new performer gets from its folder. */
+/** "anna-maria", "AnnaMaria" or "zoe_unknown" → "Anna Maria", the name a new performer gets from its folder. */
 export function performerName(folder) {
-  return String(folder ?? "").split(/[-_.\s]+/).filter(Boolean)
+  return String(folder ?? "").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").split(/[-_.\s]+/).filter(Boolean)
     .map(word => word.charAt(0).toLocaleUpperCase() + word.slice(1)).join(" ");
 }

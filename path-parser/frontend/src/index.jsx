@@ -31,7 +31,7 @@ function Check({ label, hint, checked, onChange, disabled }) {
 
 const scopes = [["both", "Folders and file names"], ["folders", "Folders"], ["files", "File names"]];
 
-function RulesEditor({ rules, setRules, builtIn, setBuiltIn, busy }) {
+function RulesEditor({ rules, setRules, splitCase, setSplitCase, splitDashes, setSplitDashes, busy }) {
   const update = (index, patch) => setRules(rules.map((rule, at) => at === index ? { ...rule, ...patch } : rule));
   const move = (index, by) => {
     const next = [...rules];
@@ -39,30 +39,45 @@ function RulesEditor({ rules, setRules, builtIn, setBuiltIn, busy }) {
     next.splice(index + by, 0, rule);
     setRules(next);
   };
+  // A new rule goes just above the built-in detection, which would otherwise read every name first.
+  const addRule = () => {
+    const at = rules.findIndex(rule => rule.builtIn);
+    const next = [...rules];
+    next.splice(at < 0 ? next.length : at, 0, { pattern: "", appliesTo: "both", enabled: true, builtIn: false });
+    setRules(next);
+  };
   return <>
     <h3>Parsing rules</h3>
     <p>Each folder name and file name is checked against these rules from top to bottom. The first one that matches the whole name decides what is read from it.
+      <b> Built-in detection</b> reads any name: it finds dates, known studios and performers anywhere and keeps the rest as the title, so rules below it are only reached for names it is not set to read.
       Tokens: <code>{"{title}"}</code> <code>{"{date}"}</code> <code>{"{studio}"}</code> <code>{"{performer}"}</code> (as often as needed) and <code>{"{ignore}"}</code>.
-      Spaces, <code>_</code>, <code>.</code> and <code>-</code> in a rule match any of them. Start a rule with <code>re:</code> to write a regular expression with named groups instead.</p>
+      Spaces, <code>_</code>, <code>.</code> and <code>-</code> in a rule match any of them. A rule only counts when its <code>{"{studio}"}</code> and <code>{"{performer}"}</code> are names Cove knows; otherwise the next rule is tried. Start a rule with <code>re:</code> to write a regular expression with named groups instead.</p>
     {rules.length > 0 && <ol className="pp-rules">{rules.map((rule, index) => <li key={index}>
       <input type="checkbox" aria-label="Use this rule" checked={rule.enabled} disabled={busy} onChange={event => update(index, { enabled: event.target.checked })} />
-      <input className="pp-pattern" value={rule.pattern} disabled={busy} placeholder="{date} {studio} - {title}"
-        onChange={event => update(index, { pattern: event.target.value })} />
+      {rule.builtIn
+        ? <span className="pp-pattern pp-builtin">Built-in detection</span>
+        : <input className="pp-pattern" value={rule.pattern} disabled={busy} placeholder="{date} {studio} - {title}"
+          onChange={event => update(index, { pattern: event.target.value })} />}
       <select value={rule.appliesTo} disabled={busy} onChange={event => update(index, { appliesTo: event.target.value })}>
         {scopes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
       <button type="button" aria-label="Move up" disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
       <button type="button" aria-label="Move down" disabled={busy || index === rules.length - 1} onClick={() => move(index, 1)}>↓</button>
-      <button type="button" aria-label="Remove rule" disabled={busy} onClick={() => setRules(rules.filter((_, at) => at !== index))}>✕</button>
+      <button type="button" aria-label="Remove rule" disabled={busy || rule.builtIn} title={rule.builtIn ? "Switch it off instead" : undefined}
+        onClick={() => setRules(rules.filter((_, at) => at !== index))}>✕</button>
     </li>)}</ol>}
     <div className="pp-tools">
-      <button type="button" disabled={busy} onClick={() => setRules([...rules, { pattern: "", appliesTo: "both", enabled: true }])}>Add rule</button>
-      <Check label="Use the built-in detection for names no rule matches" checked={builtIn} disabled={busy} onChange={setBuiltIn} />
+      <button type="button" disabled={busy} onClick={addRule}>Add rule</button>
     </div>
+    <div className="pp-checks">
+      <Check label="Split words at capital letters" hint="PascalCase → Pascal Case, camelCase → camel Case" checked={splitCase} disabled={busy} onChange={setSplitCase} />
+      <Check label="Split dashed words and capitalise them" hint="dashed-name-string → Dashed Name String" checked={splitDashes} disabled={busy} onChange={setSplitDashes} />
+    </div>
+    <p><small>Names are always matched to Cove's performers and studios without spaces, case or dashes, so “AnnaMaria”, “anna-maria” and “Anna Maria” all find Anna Maria. The two options above change how titles are written.</small></p>
   </>;
 }
 
-function TestBox({ draft, busy }) {
+function TestBox({ draft, rules, busy }) {
   const [path, setPath] = useState("");
   const [kind, setKind] = useState("image");
   const [result, setResult] = useState(null);
@@ -78,7 +93,7 @@ function TestBox({ draft, busy }) {
     }
   }
 
-  const ruleName = index => index == null ? "built-in" : `rule ${index + 1}`;
+  const ruleName = index => index == null ? "no rule" : rules[index]?.builtIn ? `built-in (${index + 1})` : `rule ${index + 1}`;
   return <>
     <h3>Try a path</h3>
     <p>Paste a full path to see what the rules above read from it, before you save.</p>
@@ -144,8 +159,9 @@ function Settings({ options, setOptions, busy, onSaved }) {
       <label className="pp-wide">Words to drop from titles <input value={ignored} disabled={busy} onChange={event => setIgnored(event.target.value)} placeholder="imageset, web-dl" /></label>
     </div>
     <RulesEditor rules={options.rules} setRules={rules => set("rules", rules)}
-      builtIn={options.builtInDetection} setBuiltIn={value => set("builtInDetection", value)} busy={busy} />
-    <TestBox draft={draft} busy={busy} />
+      splitCase={options.splitCase} setSplitCase={value => set("splitCase", value)}
+      splitDashes={options.splitDashes} setSplitDashes={value => set("splitDashes", value)} busy={busy} />
+    <TestBox draft={draft} rules={options.rules} busy={busy} />
     <h3>What to fill in</h3>
     <div className="pp-checks">
       <Check label="Images" checked={options.images} disabled={busy} onChange={value => set("images", value)} />

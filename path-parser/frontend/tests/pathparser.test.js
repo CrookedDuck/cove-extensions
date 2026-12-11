@@ -58,4 +58,5 @@ test("performerName turns folder names into names", () => {
   assert.equal(performerName("anna-maria"), "Anna Maria");
   assert.equal(performerName("zoe_de-la-cruz"), "Zoe De La Cruz");
   assert.equal(performerName("Bella"), "Bella");
+  assert.equal(performerName("AnnaMaria"), "Anna Maria");
 });

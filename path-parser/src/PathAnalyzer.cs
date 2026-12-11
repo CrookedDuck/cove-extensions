@@ -72,7 +72,8 @@ public sealed class NameIndex
                 var tokens = Tokens(name);
                 if (tokens.Count == 0)
                     continue;
-                var key = string.Join(' ', tokens);
+                // Compared without spaces, so "SunsetStudios", "sunset-studios" and "Sunset Studios" are one name.
+                var key = string.Concat(tokens);
                 if (_byKey.TryGetValue(key, out var existing))
                 {
                     if (existing is not null && existing.Id != entity.Id)
@@ -93,7 +94,7 @@ public sealed class NameIndex
     public NamedEntity? FindExact(string text)
     {
         var tokens = Tokens(text);
-        return tokens.Count > 0 && _byKey.TryGetValue(string.Join(' ', tokens), out var entity) ? entity : null;
+        return tokens.Count > 0 && _byKey.TryGetValue(string.Concat(tokens), out var entity) ? entity : null;
     }
 
     /// <summary>
@@ -112,7 +113,7 @@ public sealed class NameIndex
             {
                 if (length == 1 && keys[start].Length < _minSingleTokenLength)
                     continue;
-                var key = string.Join(' ', keys, start, length);
+                var key = string.Concat(keys.Skip(start).Take(length));
                 if (_byKey.TryGetValue(key, out var entity) && entity is not null)
                 {
                     found.Add((entity, start, length));
@@ -126,6 +127,33 @@ public sealed class NameIndex
         }
         return found;
     }
+
+    /// <summary>
+    /// The entities a rule's {studio} or {performer} text names: the exact name, or else every
+    /// name inside it ("Anna & Bella"). Null when it names nobody Cove knows.
+    /// </summary>
+    public List<NamedEntity>? Resolve(string text)
+    {
+        if (FindExact(text) is { } exact)
+            return [exact];
+        // Several names are fine ("Anna & Bella", "anna-and-bella"), but every other word must be a
+        // joining word, so "sunset-studios-red" is not read as the studio Sunset Studios.
+        var words = SplitWords(text);
+        var matches = FindAll(words);
+        if (matches.Count == 0)
+            return null;
+        var covered = new bool[words.Count];
+        foreach (var (_, start, length) in matches)
+            for (var index = start; index < start + length; index++)
+                covered[index] = true;
+        for (var index = 0; index < words.Count; index++)
+            if (!covered[index] && !Joiners.Contains(words[index].Text))
+                return null;
+        return matches.Select(match => match.Entity).DistinctBy(entity => entity.Id).ToList();
+    }
+
+    private static readonly HashSet<string> Joiners = new(StringComparer.OrdinalIgnoreCase)
+        { "and", "und", "with", "mit", "feat", "ft", "featuring", "vs", "x" };
 
     internal static List<string> Tokens(string text)
         => SplitWords(text).Select(word => Fold(word.Text)).Where(token => token.Length > 0).ToList();
@@ -164,11 +192,14 @@ public sealed class AnalyzerSettings
     /// <summary>Read a title for images from their file name. Galleries always get one from their folder.</summary>
     public bool ImageTitles { get; init; }
 
-    /// <summary>The user's rules, tried in order before the built-in detection.</summary>
-    public IReadOnlyList<CompiledRule> Rules { get; init; } = [];
+    /// <summary>The rules, tried in order. The built-in detection is one of them.</summary>
+    public IReadOnlyList<CompiledRule> Rules { get; init; } = [CompiledRule.BuiltIn(0)];
 
-    /// <summary>Use the built-in detection for a name no rule matches.</summary>
-    public bool BuiltInDetection { get; init; } = true;
+    /// <summary>Split words where the case changes in titles: PascalCase → Pascal Case, camelCase → camel Case.</summary>
+    public bool SplitCase { get; init; }
+
+    /// <summary>Split dashed words in titles and capitalise them: dashed-name-string → Dashed Name String.</summary>
+    public bool SplitDashes { get; init; }
 }
 
 /// <summary>Where a rule applies.</summary>
@@ -184,6 +215,9 @@ public sealed class ParseRule
     public string Pattern { get; set; } = string.Empty;
     public RuleScope AppliesTo { get; set; } = RuleScope.Both;
     public bool Enabled { get; set; } = true;
+
+    /// <summary>This entry is the built-in detection, which reads any name; Pattern is ignored.</summary>
+    public bool BuiltIn { get; set; }
 }
 
 /// <summary>A rule turned into a regular expression that must match a whole folder name or file name.</summary>
@@ -197,10 +231,25 @@ public sealed class CompiledRule
     private const string DateShape =
         @"\d{4}[-._ ]\d{1,2}[-._ ]\d{1,2}|\d{1,2}[-._ ]\d{1,2}[-._ ]\d{4}|\d{8}|\d{4}[-._ ]\d{1,2}|\d{1,2}[-._ ]\d{4}|\d{4}";
 
+    private CompiledRule(int index, RuleScope scope)
+    {
+        Index = index;
+        Scope = scope;
+        IsBuiltIn = true;
+    }
+
+    /// <summary>The built-in detection at position <paramref name="index"/> of the list.</summary>
+    public static CompiledRule BuiltIn(int index, RuleScope scope = RuleScope.Both) => new(index, scope);
+
     public CompiledRule(int index, ParseRule rule)
     {
         Index = index;
         Scope = rule.AppliesTo;
+        if (rule.BuiltIn)
+        {
+            IsBuiltIn = true;
+            return;
+        }
         var pattern = rule.Pattern.Trim();
         if (pattern.Length == 0)
             throw new RuleException(index, "The rule is empty.");
@@ -219,6 +268,7 @@ public sealed class CompiledRule
             foreach (Match match in Token.Matches(pattern))
             {
                 builder.Append(Literal(pattern[position..match.Index]));
+                AddLiteralPart(pattern[position..match.Index]);
                 var name = match.Groups[1].Value.ToLowerInvariant();
                 if (name is "" or "*")
                     name = "ignore";
@@ -226,20 +276,23 @@ public sealed class CompiledRule
                     name = "performer";
                 if (!Fields.Contains(name))
                     throw new RuleException(index, $"Unknown token {{{match.Groups[1].Value}}}. Use {{title}}, {{date}}, {{studio}}, {{performer}} or {{ignore}}.");
-                if (name == "ignore")
-                    builder.Append(".*?");
-                else if (name == "performer")
-                    builder.Append($"(?<performer{(++performerCount == 1 ? "" : performerCount.ToString(CultureInfo.InvariantCulture))}>.+?)");
-                else if (!used.Add(name))
+                if (name == "performer")
+                    name = $"performer{(++performerCount == 1 ? "" : performerCount.ToString(CultureInfo.InvariantCulture))}";
+                else if (name != "ignore" && !used.Add(name))
                     throw new RuleException(index, $"{{{name}}} appears twice.");
-                else if (name == "date")
-                    builder.Append($"(?<date>{DateShape})");
-                else
-                    builder.Append($"(?<{name}>.+?)");
+                builder.Append(name switch
+                {
+                    "ignore" => ".*?",
+                    "date" => $"(?<date>{DateShape})",
+                    _ => $"(?<{name}>.+?)",
+                });
+                _parts.Add(new TemplatePart(null, name));
                 position = match.Index + match.Length;
             }
             builder.Append(Literal(pattern[position..])).Append('$');
+            AddLiteralPart(pattern[position..]);
             expression = builder.ToString();
+            IsTemplate = true;
         }
 
         try
@@ -256,7 +309,73 @@ public sealed class CompiledRule
 
     public int Index { get; }
     public RuleScope Scope { get; }
-    public Regex Regex { get; }
+    public bool IsBuiltIn { get; }
+
+    /// <summary>Written with tokens rather than "re:". Templates are matched part by part (see <see cref="MatchTemplate"/>).</summary>
+    public bool IsTemplate { get; }
+
+    private sealed record TemplatePart(Regex? Literal, string? Group);
+    private readonly List<TemplatePart> _parts = [];
+    private static readonly Regex WholeDate = new($"^(?:{DateShape})$", RegexOptions.CultureInvariant);
+
+    private void AddLiteralPart(string text)
+    {
+        if (text.Length > 0)
+            _parts.Add(new TemplatePart(new Regex(@"\G(?:" + Literal(text) + ")", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), null));
+    }
+
+    /// <summary>
+    /// Matches a template against a whole name, trying every way to split it until each {studio}
+    /// and {performer} is a name <paramref name="accept"/> knows. So "{studio} {title}" reads
+    /// "sunset-studios-red-dress" as Sunset Studios + "red-dress" rather than giving up after
+    /// "sunset". Returns the captured text per group, or null when no split works.
+    /// </summary>
+    public Dictionary<string, string>? MatchTemplate(string text, Func<string, string, bool> accept)
+    {
+        var captures = new Dictionary<string, string>(StringComparer.Ordinal);
+        var steps = 0;
+        return Walk(0, 0) ? captures : null;
+
+        bool Walk(int part, int position)
+        {
+            if (++steps > 20_000)
+                return false;
+            if (part == _parts.Count)
+                return position == text.Length;
+            var current = _parts[part];
+            if (current.Literal is { } literal)
+            {
+                var match = literal.Match(text, position);
+                return match.Success && match.Index == position && Walk(part + 1, position + match.Length);
+            }
+
+            var group = current.Group!;
+            // A date, studio or performer takes the longest text that still works (all of
+            // 2020-07-01, all of "anna-maria"); a title or {ignore} the shortest, leaving the rest
+            // to what follows.
+            var shortest = position + (group == "ignore" ? 0 : 1);
+            var longestFirst = group is "date" or "studio" || group.StartsWith("performer", StringComparison.Ordinal);
+            var ends = longestFirst
+                ? Enumerable.Range(shortest, text.Length - shortest + 1).Reverse()
+                : Enumerable.Range(shortest, Math.Max(0, text.Length - shortest + 1));
+            foreach (var end in ends)
+            {
+                var value = text[position..end];
+                if (group == "date" && !WholeDate.IsMatch(value))
+                    continue;
+                if ((group == "studio" || group.StartsWith("performer", StringComparison.Ordinal)) && !accept(group, value))
+                    continue;
+                captures[group] = value;
+                if (Walk(part + 1, end))
+                    return true;
+                captures.Remove(group);
+            }
+            return false;
+        }
+    }
+
+    /// <summary>The rule's expression. Null for the built-in detection.</summary>
+    public Regex Regex { get; } = null!;
 
     public bool AppliesTo(bool isFile) => Scope == RuleScope.Both || (Scope == RuleScope.Files) == isFile;
 
@@ -283,7 +402,7 @@ public sealed class CompiledRule
     /// <summary>Compiles the enabled rules, keeping each rule's position in the saved list.</summary>
     public static List<CompiledRule> CompileAll(IReadOnlyList<ParseRule> rules)
         => rules.Select((rule, index) => (rule, index))
-            .Where(pair => pair.rule.Enabled && !string.IsNullOrWhiteSpace(pair.rule.Pattern))
+            .Where(pair => pair.rule.Enabled && (pair.rule.BuiltIn || !string.IsNullOrWhiteSpace(pair.rule.Pattern)))
             .Select(pair => new CompiledRule(pair.index, pair.rule))
             .ToList();
 }
@@ -371,6 +490,15 @@ public static class PathAnalyzer
         {
             if (!rule.AppliesTo(isFile))
                 continue;
+            if (rule.IsBuiltIn)
+                return Detect(text, performers, studios, settings) with { Rule = rule.Index };
+            if (rule.IsTemplate)
+            {
+                var captures = rule.MatchTemplate(text, (group, value) => (group == "studio" ? studios : performers).Resolve(value) is not null);
+                if (captures is not null && FromRule(rule, name => captures.GetValueOrDefault(name), captures.Keys, performers, studios, settings) is { } read)
+                    return read;
+                continue;
+            }
             Match match;
             try
             {
@@ -380,13 +508,21 @@ public static class PathAnalyzer
             {
                 continue;
             }
-            if (match.Success)
-                return FromRule(rule, match, performers, studios, settings);
+            // A rule whose {studio} or {performer} names nobody Cove knows does not count as a
+            // match, so "{performer} {title}" falls through to the next rule for "red-dress".
+            if (match.Success
+                && FromRule(rule, name => match.Groups[name] is { Success: true } found ? found.Value : null,
+                    rule.Regex.GetGroupNames(), performers, studios, settings) is { } info)
+                return info;
         }
 
-        if (!settings.BuiltInDetection)
-            return new SegmentInfo(null, null, [], string.Empty);
+        // No rule applies: nothing is read from this name.
+        return new SegmentInfo(null, null, [], string.Empty);
+    }
 
+    /// <summary>The built-in detection: finds a date, studios, performers and noise anywhere in the name.</summary>
+    private static SegmentInfo Detect(string text, NameIndex performers, NameIndex studios, AnalyzerSettings settings)
+    {
         var removed = new List<(int Start, int End)>();
 
         var date = FindDate(text, out var dateSpan);
@@ -427,27 +563,31 @@ public static class PathAnalyzer
                 removed.Add((match.Index, match.Index + match.Length));
         }
 
-        return new SegmentInfo(date, studio, found, CleanTitle(text, removed));
+        return new SegmentInfo(date, studio, found, CleanTitle(text, removed, settings));
     }
 
-    private static SegmentInfo FromRule(CompiledRule rule, Match match, NameIndex performers, NameIndex studios, AnalyzerSettings settings)
+    private static SegmentInfo? FromRule(CompiledRule rule, Func<string, string?> read, IEnumerable<string> groupNames,
+        NameIndex performers, NameIndex studios, AnalyzerSettings settings)
     {
-        string? Group(string name) => match.Groups[name] is { Success: true } group && group.Value.Trim().Length > 0 ? group.Value.Trim() : null;
+        string? Group(string name) => read(name) is { } value && value.Trim().Length > 0 ? value.Trim() : null;
 
         var date = Group("date") is { } dateText ? FindDate(dateText, out _) : null;
 
         NamedEntity? studio = null;
         if (Group("studio") is { } studioText)
-            studio = studios.FindExact(studioText) ?? studios.FindAll(NameIndex.SplitWords(studioText)).Select(found => found.Entity).FirstOrDefault();
+        {
+            studio = studios.Resolve(studioText)?.FirstOrDefault();
+            if (studio is null)
+                return null;
+        }
 
         var people = new List<NamedEntity>();
-        foreach (var name in rule.Regex.GetGroupNames().Where(name => name.StartsWith("performer", StringComparison.Ordinal)))
+        foreach (var name in groupNames.Where(name => name.StartsWith("performer", StringComparison.Ordinal)).ToList())
         {
             if (Group(name) is not { } performerText)
                 continue;
-            var found = performers.FindExact(performerText) is { } exact
-                ? [exact]
-                : performers.FindAll(NameIndex.SplitWords(performerText)).Select(match => match.Entity).ToList();
+            if (performers.Resolve(performerText) is not { } found)
+                return null;
             foreach (var person in found)
                 if (people.All(existing => existing.Id != person.Id))
                     people.Add(person);
@@ -464,7 +604,7 @@ public static class PathAnalyzer
                 foreach (Match ignoredMatch in pattern.Matches(titleText))
                     removed.Add((ignoredMatch.Index, ignoredMatch.Index + ignoredMatch.Length));
             }
-            title = CleanTitle(titleText, removed);
+            title = CleanTitle(titleText, removed, settings);
         }
 
         return new SegmentInfo(date, studio, people, title, rule.Index);
@@ -527,7 +667,7 @@ public static class PathAnalyzer
                 // with image titles turned off.
                 if (kind == ItemKind.Gallery)
                     title = NullIfEmpty(info.Title);
-                else if (isFile && info.Rule is not null)
+                else if (isFile && info.Rule is { } ruleIndex && settings.Rules.Any(rule => rule.Index == ruleIndex && !rule.IsBuiltIn))
                     title = NullIfEmpty(info.Title);
                 else if (isFile && settings.ImageTitles)
                     title = ImageTitle(info.Title);
@@ -557,7 +697,10 @@ public static class PathAnalyzer
         return null;
     }
 
-    internal static string CleanTitle(string text, List<(int Start, int End)> removed)
+    private static readonly Regex CaseChange = new(@"(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})", RegexOptions.CultureInvariant);
+    private static readonly Regex DashedWord = new(@"[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+", RegexOptions.CultureInvariant);
+
+    internal static string CleanTitle(string text, List<(int Start, int End)> removed, AnalyzerSettings? settings = null)
     {
         var chars = text.ToCharArray();
         foreach (var (start, end) in removed)
@@ -570,6 +713,11 @@ public static class PathAnalyzer
         if (!text.Contains(' '))
             result = Regex.Replace(result, @"(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])", " ");
 
+        if (settings?.SplitCase == true)
+            result = CaseChange.Replace(result, " ");
+        if (settings?.SplitDashes == true)
+            result = DashedWord.Replace(result, match => string.Join(' ', match.Value.Split('-').Select(Capitalize)));
+
         for (var pass = 0; pass < 3; pass++)
         {
             result = EmptyBrackets.Replace(result, " ");
@@ -578,6 +726,9 @@ public static class PathAnalyzer
         }
         return result;
     }
+
+    private static string Capitalize(string word)
+        => word.Length == 0 ? word : char.ToUpperInvariant(word[0]) + word[1..];
 
     private static string? ImageTitle(string cleaned)
     {
