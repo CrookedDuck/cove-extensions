@@ -48,3 +48,39 @@ Install the .NET 10 SDK and `zip`. This extension references the `Cove.Sdk` NuGe
 The zip holds `CadenceSend.dll`, `extension.json` and the JavaScript bundle `assets/cadence-send.mjs` (the button handler and settings panel). Cove supplies its own SDK assemblies at load time.
 
 The browser side (CORS, Chrome's local network rules, the fallback tab) is tested in Cadence Studio's `tests/browser/test_cove_extension_send.py`, which loads `assets/cadence-send.mjs` from a `cove-extensions` checkout next to `cadence-studio`.
+
+## Path Parser
+
+**Path Parser** fills in the title, date, studio and performers of images and galleries from their folders. It reads libraries laid out like this:
+
+```
+IMAGE_ROOT/performers/PERFORMER_NAME/[any folders…]/[file]
+```
+
+- **Performer folder.** The folder below `performers` names the performer. It matches a Cove performer's name or alias. Case, accents and `_`/`.` separators don't matter. Cove's performers are never created automatically. The page lists performer folders that Cove doesn't know and has a **Create performer** button for each one.
+- **Folders below it, and the file name.** These may hold any of the following, in any order:
+  - A **date**: `2021-05-03`, `2021.05.03`, `20210503` (including camera names like `IMG_20210503_…`), `24.12.2020`, `2021-05` or `2019`.
+  - A **studio**: only studios already in Cove, by name or alias.
+  - **Other performers' names**.
+  - The **gallery name**.
+
+  The nearest clue wins: the file name first, then the innermost folder.
+- **Galleries** get their title from their own folder (or zip). It drops the date, studio, performer names, resolutions such as `3000x2000`, picture counts such as `(120 pics)`, and any words you list.
+- **Images** get their title from the file name only if you turn that on. Camera names and bare numbers are skipped.
+- **`.noscan`.** A folder that holds a `.noscan` file is left alone, and so is everything below it. You can change the file name in the settings.
+
+By default it only fills empty fields, adds performers but never removes them, and skips items marked organized.
+
+Open **Settings → Extensions → Path Parser** (`/settings/path-parser`) to save the settings, preview what would change, and then apply the changes to the selected items or to everything. It also adds a **Fill in images and galleries from their folders** task. With **Fill in new items after each scan** turned on, it handles new images and galleries a few seconds after a scan adds them.
+
+Note: a scan exclude pattern of `**/.noscan` only skips the `.noscan` file itself. Cove still imports the images next to it. To keep a folder out of Cove entirely, put a `.coveignore` file with the line `*` in it.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./path-parser/package.sh
+```
+
+Upload `path-parser/artifacts/PathParser.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test path-parser/tests` and `npm test --prefix path-parser/frontend`.
