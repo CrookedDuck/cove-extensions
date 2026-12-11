@@ -1,0 +1,209 @@
+using PathParser;
+using Xunit;
+
+public class PathAnalyzerTests
+{
+    private static readonly NamedEntity Anna = new(1, "Anna Maria", ["Anna M"]);
+    private static readonly NamedEntity Bella = new(2, "Bella", []);
+    private static readonly NamedEntity Eve = new(3, "Eve", []);
+    private static readonly NamedEntity Studio = new(10, "Sunset Studios", ["SunsetS"]);
+    private static readonly NamedEntity Met = new(11, "MetArt", ["Met-Art"]);
+
+    private static readonly NameIndex Performers = new([Anna, Bella, Eve]);
+    private static readonly NameIndex Studios = new([Studio, Met]);
+    private static readonly AnalyzerSettings Settings = new();
+
+    private static PathProposal Image(string path, AnalyzerSettings? settings = null)
+    {
+        var context = PathAnalyzer.Locate(path, isFile: true, ["performers"]);
+        Assert.NotNull(context);
+        return PathAnalyzer.Propose(context, ItemKind.Image, Performers, Studios, settings ?? Settings);
+    }
+
+    private static PathProposal Gallery(string folder)
+    {
+        var context = PathAnalyzer.Locate(folder, isFile: false, ["performers"]);
+        Assert.NotNull(context);
+        return PathAnalyzer.Propose(context, ItemKind.Gallery, Performers, Studios, Settings);
+    }
+
+    [Fact]
+    public void Locate_SplitsPerformerFoldersAndFile()
+    {
+        var context = PathAnalyzer.Locate("/data/pics/Performers/Anna Maria/2021/Beach/IMG_1.jpg", true, ["performers"]);
+        Assert.NotNull(context);
+        Assert.Equal("Anna Maria", context.PerformerFolder);
+        Assert.Equal(["2021", "Beach"], context.Folders);
+        Assert.Equal("IMG_1", context.FileStem);
+        Assert.Equal("/data/pics", context.RootPath);
+    }
+
+    [Fact]
+    public void Locate_IgnoresPathsOutsideThePerformersFolder()
+    {
+        Assert.Null(PathAnalyzer.Locate("/data/pics/misc/a.jpg", true, ["performers"]));
+        // A file directly in performers/ has no performer folder.
+        Assert.Null(PathAnalyzer.Locate("/data/performers/a.jpg", true, ["performers"]));
+        Assert.Null(PathAnalyzer.Locate("/data/performers", false, ["performers"]));
+    }
+
+    [Fact]
+    public void Locate_WorksWithWindowsPaths()
+    {
+        var context = PathAnalyzer.Locate(@"D:\Pics\performers\Bella\Set 1", false, ["performers"]);
+        Assert.NotNull(context);
+        Assert.Equal("Bella", context.PerformerFolder);
+        Assert.Equal(["Set 1"], context.Folders);
+    }
+
+    [Fact]
+    public void Gallery_ReadsDateStudioAndNameFromItsFolder()
+    {
+        var proposal = Gallery("/pics/performers/Anna Maria/2021-05-03 Sunset Studios - Beach Day");
+        Assert.Equal("Beach Day", proposal.Title);
+        Assert.Equal(new PathDate(new DateOnly(2021, 5, 3), DateGrain.Day), proposal.Date);
+        Assert.Equal(Studio, proposal.Studio);
+        Assert.Equal([Anna], proposal.Performers);
+        Assert.Null(proposal.UnknownPerformerFolder);
+    }
+
+    [Fact]
+    public void Gallery_TakesDateAndStudioFromOuterFoldersWhenItsOwnHasNone()
+    {
+        var proposal = Gallery("/pics/performers/Bella/MetArt/2019/Red Dress");
+        Assert.Equal("Red Dress", proposal.Title);
+        Assert.Equal(new PathDate(new DateOnly(2019, 1, 1), DateGrain.Year), proposal.Date);
+        Assert.Equal(Met, proposal.Studio);
+    }
+
+    [Fact]
+    public void Gallery_NearestFolderWins()
+    {
+        var proposal = Gallery("/pics/performers/Bella/2019/2020.07 Garden");
+        Assert.Equal(new PathDate(new DateOnly(2020, 7, 1), DateGrain.Month), proposal.Date);
+        Assert.Equal("Garden", proposal.Title);
+    }
+
+    [Fact]
+    public void Gallery_AddsOtherPerformersNamedInFolders()
+    {
+        var proposal = Gallery("/pics/performers/Anna Maria/Anna Maria & Bella - Pool Party");
+        Assert.Equal([Anna, Bella], proposal.Performers);
+        Assert.Equal("Pool Party", proposal.Title);
+    }
+
+    [Fact]
+    public void Gallery_InThePerformerFolderItselfGetsNoTitle()
+    {
+        var proposal = Gallery("/pics/performers/Bella");
+        Assert.Null(proposal.Title);
+        Assert.Equal([Bella], proposal.Performers);
+    }
+
+    [Fact]
+    public void Gallery_DottedAndUnderscoredNamesBecomeWords()
+    {
+        Assert.Equal("Summer Fun Set", Gallery("/pics/performers/Bella/SunsetS.2018.06.12.Summer.Fun.Set").Title);
+        Assert.Equal("Summer Fun", Gallery("/pics/performers/Bella/[Met-Art]_Summer_Fun_(2018)").Title);
+    }
+
+    [Fact]
+    public void Gallery_DropsResolutionAndPictureCounts()
+    {
+        var proposal = Gallery("/pics/performers/Bella/Lake Trip 3000x2000 (120 pics)");
+        Assert.Equal("Lake Trip", proposal.Title);
+        Assert.Null(proposal.Date);
+    }
+
+    [Fact]
+    public void Gallery_EuropeanDayFirstDates()
+    {
+        var proposal = Gallery("/pics/performers/Bella/24.12.2020 Xmas");
+        Assert.Equal(new PathDate(new DateOnly(2020, 12, 24), DateGrain.Day), proposal.Date);
+        Assert.Equal("Xmas", proposal.Title);
+    }
+
+    [Fact]
+    public void UnknownPerformerFolderIsReported()
+    {
+        var proposal = Gallery("/pics/performers/Zoe Unknown/Set");
+        Assert.Empty(proposal.Performers);
+        Assert.Equal("Zoe Unknown", proposal.UnknownPerformerFolder);
+    }
+
+    [Fact]
+    public void PerformerFolderMatchesAliasesAndIgnoresCaseAndSeparators()
+    {
+        Assert.Equal([Anna], Gallery("/pics/performers/anna_m/Set").Performers);
+        Assert.Equal([Anna], Gallery("/pics/performers/ANNA.MARIA/Set").Performers);
+    }
+
+    [Fact]
+    public void Image_UsesFileNameCluesFirst()
+    {
+        var proposal = Image("/pics/performers/Bella/2019 MetArt Red/IMG_20210503_141516.jpg");
+        Assert.Equal(new PathDate(new DateOnly(2021, 5, 3), DateGrain.Day), proposal.Date);
+        Assert.Equal(Met, proposal.Studio);
+        Assert.Null(proposal.Title);
+    }
+
+    [Fact]
+    public void Image_FileNamePerformersAreAdded()
+    {
+        var proposal = Image("/pics/performers/Bella/Set/Bella and Eve 012.jpg");
+        Assert.Equal([Bella, Eve], proposal.Performers);
+    }
+
+    [Fact]
+    public void Image_TitlesOnlyWhenTurnedOnAndNotForCameraNames()
+    {
+        var on = new AnalyzerSettings { ImageTitles = true };
+        Assert.Equal("Sunbathing", Image("/pics/performers/Bella/Set/Sunbathing_003.jpg", on).Title);
+        Assert.Null(Image("/pics/performers/Bella/Set/DSC_0042.jpg", on).Title);
+        Assert.Null(Image("/pics/performers/Bella/Set/0042.jpg", on).Title);
+        Assert.Null(Image("/pics/performers/Bella/Set/a1.jpg", on).Title);
+        Assert.Null(Image("/pics/performers/Bella/Set/g_12.jpg", on).Title);
+        Assert.Null(Image("/pics/performers/Bella/Set/Sunbathing_003.jpg").Title);
+    }
+
+    [Fact]
+    public void ShortSingleWordNamesAreNotMatchedInsideText()
+    {
+        var index = new NameIndex([new NamedEntity(9, "Al", [])]);
+        var info = PathAnalyzer.AnalyzeSegment("Al at the beach", index, Studios, Settings);
+        Assert.Empty(info.Performers);
+        // An exact folder name still matches.
+        Assert.NotNull(index.FindExact("AL"));
+    }
+
+    [Fact]
+    public void ANameTwoEntitiesShareIsIgnored()
+    {
+        var index = new NameIndex([new NamedEntity(1, "Lena", []), new NamedEntity(2, "Lena Ray", ["Lena"])]);
+        Assert.Null(index.FindExact("Lena"));
+        Assert.Equal(2, index.FindExact("Lena Ray")?.Id);
+    }
+
+    [Fact]
+    public void ResolutionsAreNotDates()
+    {
+        Assert.Null(PathAnalyzer.FindDate("Set 1920x1080", out _));
+        // No month 13: only the year is read.
+        Assert.Equal(DateGrain.Year, PathAnalyzer.FindDate("2021-13-40", out _)?.Grain);
+    }
+
+    [Fact]
+    public void IgnoredWordsAreRemovedFromTitles()
+    {
+        var settings = new AnalyzerSettings { IgnoredWords = ["imageset", "WEB-DL"] };
+        var context = PathAnalyzer.Locate("/pics/performers/Bella/Garden imageset WEB-DL", false, ["performers"])!;
+        Assert.Equal("Garden", PathAnalyzer.Propose(context, ItemKind.Gallery, Performers, Studios, settings).Title);
+    }
+
+    [Fact]
+    public void AccentsAreIgnoredWhenMatching()
+    {
+        var index = new NameIndex([new NamedEntity(5, "Zoë Szép", [])]);
+        Assert.Equal(5, index.FindExact("Zoe_Szep")?.Id);
+    }
+}

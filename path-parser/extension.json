@@ -1,0 +1,19 @@
+{
+  "id": "io.github.crookedduck.path-parser",
+  "name": "Path Parser",
+  "version": "0.1.0",
+  "description": "Fills in image and gallery titles, dates, studios and performers from their folders below performers/PERFORMER/. Folders with a .noscan file are left alone.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/path-parser",
+  "kind": "extension",
+  "categories": ["images", "tools", "automation"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "PathParser.dll",
+  "jsBundle": "dist/bundle.js",
+  "cssBundle": "dist/bundle.css",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": [], "scraperRuntime": [], "downloaderRuntime": [] }
+}

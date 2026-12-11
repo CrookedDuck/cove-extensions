@@ -1,0 +1,10 @@
+{
+  "name": "cove-path-parser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/index.jsx --bundle --format=esm --platform=browser --target=es2022 --outfile=../dist/bundle.js --external:@cove/runtime/react --external:@cove/runtime/api",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": { "esbuild": "0.25.12" }
+}
