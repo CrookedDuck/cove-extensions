@@ -35,3 +35,4 @@
 .pp-test table { border-collapse: collapse; font-size: .85rem; width: 100%; }
 .pp-test th, .pp-test td { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .pp-test th { opacity: .7; font-weight: normal; }
+.pp-builtin { padding: .35rem .65rem; border: 1px dashed color-mix(in srgb, currentColor 35%, transparent); border-radius: .4rem; font-family: inherit; opacity: .85; }

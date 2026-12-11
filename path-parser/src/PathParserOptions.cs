@@ -42,11 +42,21 @@ public sealed class PathParserOptions
     /// <summary>Words that never belong in a title, such as "imageset".</summary>
     public List<string> IgnoredWords { get; set; } = [];
 
-    /// <summary>The user's parsing rules, tried in order on every folder name and file name.</summary>
-    public List<ParseRule> Rules { get; set; } = [];
+    /// <summary>
+    /// The parsing rules, tried in order on every folder name and file name. The list always holds
+    /// the built-in detection exactly once; it can be moved or switched off, not removed.
+    /// </summary>
+    public List<ParseRule> Rules { get; set; } = [new ParseRule { BuiltIn = true }];
 
-    /// <summary>Use the built-in detection for a name no rule matches.</summary>
-    public bool BuiltInDetection { get; set; } = true;
+    /// <summary>Settings saved by 0.2 kept the built-in detection here; read once to carry it into Rules.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BuiltInDetection { get; set; }
+
+    /// <summary>PascalCase → Pascal Case, camelCase → camel Case in titles.</summary>
+    public bool SplitCase { get; set; }
+
+    /// <summary>dashed-name-string → Dashed Name String in titles.</summary>
+    public bool SplitDashes { get; set; }
 
     /// <summary>The first rule that does not compile, as a message naming it, or null.</summary>
     public string? RuleError()
@@ -81,7 +91,13 @@ public sealed class PathParserOptions
             .ToList();
         Rules = (Rules ?? []).Where(rule => rule is not null).ToList();
         foreach (var rule in Rules)
-            rule.Pattern = (rule.Pattern ?? string.Empty).Trim();
+            rule.Pattern = rule.BuiltIn ? string.Empty : (rule.Pattern ?? string.Empty).Trim();
+        var builtIns = Rules.Where(rule => rule.BuiltIn).ToList();
+        if (builtIns.Count == 0)
+            Rules.Add(new ParseRule { BuiltIn = true, Enabled = BuiltInDetection ?? true });
+        foreach (var extra in builtIns.Skip(1))
+            Rules.Remove(extra);
+        BuiltInDetection = null;
         return this;
     }
 
@@ -90,10 +106,11 @@ public sealed class PathParserOptions
         PerformerRoots = PerformerRoots,
         IgnoredWords = IgnoredWords,
         ImageTitles = ImageTitles,
-        BuiltInDetection = BuiltInDetection,
+        SplitCase = SplitCase,
+        SplitDashes = SplitDashes,
         // A stored rule that no longer compiles is left out rather than stopping every run.
         Rules = Rules.Select((rule, index) => (rule, index))
-            .Where(pair => pair.rule.Enabled && pair.rule.Pattern.Length > 0)
+            .Where(pair => pair.rule.Enabled && (pair.rule.BuiltIn || pair.rule.Pattern.Length > 0))
             .Select(pair => { try { return new CompiledRule(pair.index, pair.rule); } catch (RuleException) { return null; } })
             .OfType<CompiledRule>()
             .ToList(),

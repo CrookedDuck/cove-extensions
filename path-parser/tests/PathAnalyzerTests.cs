@@ -211,10 +211,12 @@ public class PathAnalyzerTests
         Assert.Equal(5, index.FindExact("Zoe_Szep")?.Id);
     }
 
+    // The user's rules followed by the built-in detection, as the default list has it.
     private static AnalyzerSettings WithRules(params (string Pattern, RuleScope Scope)[] rules)
         => new()
         {
-            Rules = CompiledRule.CompileAll(rules.Select(rule => new ParseRule { Pattern = rule.Pattern, AppliesTo = rule.Scope }).ToList()),
+            Rules = CompiledRule.CompileAll(rules.Select(rule => new ParseRule { Pattern = rule.Pattern, AppliesTo = rule.Scope })
+                .Append(new ParseRule { BuiltIn = true }).ToList()),
         };
 
     private static PathProposal GalleryWith(string folder, AnalyzerSettings settings)
@@ -246,14 +248,14 @@ public class PathAnalyzerTests
         var settings = WithRules(("{studio} {date} {title}", RuleScope.Folders), ("{title} {date}", RuleScope.Folders));
         Assert.Equal(1, GalleryWith("/pics/performers/bella/Lake Trip 2019", settings).Segments[0].Info.Rule);
         var none = GalleryWith("/pics/performers/bella/Just A Name", settings);
-        Assert.Null(none.Segments[0].Info.Rule);
+        Assert.Equal(2, none.Segments[0].Info.Rule); // the built-in detection, last in the list
         Assert.Equal("Just A Name", none.Title);
     }
 
     [Fact]
     public void BuiltInDetectionCanBeTurnedOff()
     {
-        var settings = new AnalyzerSettings { BuiltInDetection = false };
+        var settings = new AnalyzerSettings { Rules = [] };
         var proposal = GalleryWith("/pics/performers/bella/2019 MetArt Red Dress", settings);
         Assert.Null(proposal.Title);
         Assert.Null(proposal.Date);
@@ -265,14 +267,14 @@ public class PathAnalyzerTests
     {
         var settings = new AnalyzerSettings
         {
-            Rules = CompiledRule.CompileAll([new ParseRule { Pattern = "{performer} {title} {ignore}", AppliesTo = RuleScope.Files }]),
+            Rules = CompiledRule.CompileAll([new ParseRule { Pattern = "{performer} {title} {ignore}", AppliesTo = RuleScope.Files }, new ParseRule { BuiltIn = true }]),
         };
         var context = PathAnalyzer.Locate("/pics/performers/bella/Set/eve-sunbathing-003.jpg", true, ["performers"])!;
         var proposal = PathAnalyzer.Propose(context, ItemKind.Image, Performers, Studios, settings);
         // A {title} from a file rule is used even with image titles off.
         Assert.Equal("sunbathing", proposal.Title);
         Assert.Equal([Bella, Eve], proposal.Performers);
-        Assert.Null(proposal.Segments[1].Info.Rule); // the folder "Set"
+        Assert.Equal(1, proposal.Segments[1].Info.Rule); // the folder "Set" falls to the built-in detection
     }
 
     [Fact]
@@ -303,5 +305,76 @@ public class PathAnalyzerTests
         var rules = CompiledRule.CompileAll([new ParseRule { Pattern = "{nonsense}", Enabled = false }, new ParseRule { Pattern = "{title}" }]);
         Assert.Single(rules);
         Assert.Equal(1, rules[0].Index);
+    }
+
+    [Fact]
+    public void BuiltInDetectionFirstShadowsRulesBelowIt()
+    {
+        var settings = new AnalyzerSettings
+        {
+            Rules = CompiledRule.CompileAll([new ParseRule { BuiltIn = true, AppliesTo = RuleScope.Files }, new ParseRule { Pattern = "{title}" }]),
+        };
+        var context = PathAnalyzer.Locate("/pics/performers/bella/Set/beach.jpg", true, ["performers"])!;
+        var proposal = PathAnalyzer.Propose(context, ItemKind.Image, Performers, Studios, settings);
+        Assert.Equal(0, proposal.Segments[0].Info.Rule); // file: built-in
+        Assert.Equal(1, proposal.Segments[1].Info.Rule); // folder: the rule below it
+    }
+
+    [Fact]
+    public void NamesMatchWithoutSpaces()
+    {
+        Assert.Equal(Studio, Gallery("/pics/performers/bella/SunsetStudios Garden").Studio);
+        Assert.Equal([Anna, Bella], Gallery("/pics/performers/AnnaMaria/AnnaMaria-and-Bella").Performers);
+    }
+
+    [Fact]
+    public void SplitCaseAndDashesAreOptional()
+    {
+        var context = PathAnalyzer.Locate("/pics/performers/bella/BeachDayAtTheLake", false, ["performers"])!;
+        Assert.Equal("BeachDayAtTheLake", PathAnalyzer.Propose(context, ItemKind.Gallery, Performers, Studios, new AnalyzerSettings()).Title);
+        var split = new AnalyzerSettings { SplitCase = true, SplitDashes = true };
+        Assert.Equal("Beach Day At The Lake", PathAnalyzer.Propose(context, ItemKind.Gallery, Performers, Studios, split).Title);
+
+        string Title(string folder) => PathAnalyzer.Propose(PathAnalyzer.Locate("/pics/performers/bella/" + folder, false, ["performers"])!,
+            ItemKind.Gallery, Performers, Studios, split).Title!;
+        Assert.Equal("camel Case", Title("camelCase"));
+        Assert.Equal("Dashed Name String", Title("dashed-name-string"));
+        Assert.Equal("HTML Parser", Title("HTMLParser"));
+        // A dash with spaces around it separates parts and stays.
+        Assert.Equal("Red Dress - Part Two", Title("red-dress - part-two"));
+        Assert.Equal("dashed-name", PathAnalyzer.Propose(PathAnalyzer.Locate("/pics/performers/bella/dashed-name", false, ["performers"])!,
+            ItemKind.Gallery, Performers, Studios, new AnalyzerSettings()).Title);
+    }
+
+    [Fact]
+    public void SplittingAppliesToRuleTitlesToo()
+    {
+        var settings = new AnalyzerSettings
+        {
+            SplitCase = true,
+            Rules = CompiledRule.CompileAll([new ParseRule { Pattern = "{date}_{title}" }]),
+        };
+        Assert.Equal("Garden Party", GalleryWith("/pics/performers/bella/2020-07-01_GardenParty", settings).Title);
+    }
+
+    [Fact]
+    public void ARuleWhoseNamesAreUnknownFallsThrough()
+    {
+        var settings = WithRules(("{performer} {title}", RuleScope.Both), ("{studio} {title}", RuleScope.Both));
+        var proposal = GalleryWith("/pics/performers/bella/sunset-studios-red-dress", settings);
+        Assert.Equal(1, proposal.Segments[0].Info.Rule);
+        Assert.Equal(Studio, proposal.Studio);
+        Assert.Equal("red-dress", proposal.Title);
+        Assert.Equal(2, GalleryWith("/pics/performers/bella/nobody-known", settings).Segments[0].Info.Rule);
+    }
+
+    [Fact]
+    public void LongNamesDoNotStallTheTemplateMatcher()
+    {
+        var settings = WithRules(("{ignore} {performer} {ignore} {studio} {ignore} {performer} {title}", RuleScope.Both));
+        var name = string.Join(' ', Enumerable.Repeat("word", 40));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        GalleryWith("/pics/performers/bella/" + name, settings);
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"took {watch.ElapsedMilliseconds} ms");
     }
 }
