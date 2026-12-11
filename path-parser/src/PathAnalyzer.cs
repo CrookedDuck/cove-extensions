@@ -32,7 +32,11 @@ public sealed record PathDate(DateOnly Value, DateGrain Grain)
 public sealed record PathContext(string PerformerFolder, IReadOnlyList<string> Folders, string? FileStem, string RootPath);
 
 /// <summary>What one folder name or file name says.</summary>
-public sealed record SegmentInfo(PathDate? Date, NamedEntity? Studio, IReadOnlyList<NamedEntity> Performers, string Title);
+/// <param name="Rule">The index of the user rule that read this name, or null for the built-in detection.</param>
+public sealed record SegmentInfo(PathDate? Date, NamedEntity? Studio, IReadOnlyList<NamedEntity> Performers, string Title, int? Rule = null);
+
+/// <summary>One folder name or file name and what was read from it, for the settings page's test box.</summary>
+public sealed record SegmentReport(string Text, bool IsFile, SegmentInfo Info);
 
 /// <summary>What the whole path says about one image or gallery.</summary>
 public sealed record PathProposal(
@@ -40,7 +44,11 @@ public sealed record PathProposal(
     PathDate? Date,
     NamedEntity? Studio,
     IReadOnlyList<NamedEntity> Performers,
-    string? UnknownPerformerFolder);
+    string? UnknownPerformerFolder)
+{
+    /// <summary>Every name that was read, nearest first.</summary>
+    public IReadOnlyList<SegmentReport> Segments { get; init; } = [];
+}
 
 /// <summary>
 /// Matches performer or studio names inside free text. Names and aliases are compared on their
@@ -155,6 +163,134 @@ public sealed class AnalyzerSettings
 
     /// <summary>Read a title for images from their file name. Galleries always get one from their folder.</summary>
     public bool ImageTitles { get; init; }
+
+    /// <summary>The user's rules, tried in order before the built-in detection.</summary>
+    public IReadOnlyList<CompiledRule> Rules { get; init; } = [];
+
+    /// <summary>Use the built-in detection for a name no rule matches.</summary>
+    public bool BuiltInDetection { get; init; } = true;
+}
+
+/// <summary>Where a rule applies.</summary>
+public enum RuleScope { Both, Folders, Files }
+
+/// <summary>A rule as saved in the settings.</summary>
+public sealed class ParseRule
+{
+    /// <summary>
+    /// A template such as "{date} {studio} - {title}", or a regular expression after "re:" with named
+    /// groups title, date, studio and performer (performer2, performer3… for more).
+    /// </summary>
+    public string Pattern { get; set; } = string.Empty;
+    public RuleScope AppliesTo { get; set; } = RuleScope.Both;
+    public bool Enabled { get; set; } = true;
+}
+
+/// <summary>A rule turned into a regular expression that must match a whole folder name or file name.</summary>
+public sealed class CompiledRule
+{
+    private static readonly Regex Token = new(@"\{([a-zA-Z*]*)\}", RegexOptions.CultureInvariant);
+    private static readonly string[] Fields = ["title", "date", "studio", "performer", "ignore"];
+
+    // {date} only matches something shaped like a date, longest forms first, so "{date} - {title}"
+    // takes all of 2020_07_01 and not just 2020.
+    private const string DateShape =
+        @"\d{4}[-._ ]\d{1,2}[-._ ]\d{1,2}|\d{1,2}[-._ ]\d{1,2}[-._ ]\d{4}|\d{8}|\d{4}[-._ ]\d{1,2}|\d{1,2}[-._ ]\d{4}|\d{4}";
+
+    public CompiledRule(int index, ParseRule rule)
+    {
+        Index = index;
+        Scope = rule.AppliesTo;
+        var pattern = rule.Pattern.Trim();
+        if (pattern.Length == 0)
+            throw new RuleException(index, "The rule is empty.");
+
+        string expression;
+        if (pattern.StartsWith("re:", StringComparison.OrdinalIgnoreCase))
+        {
+            expression = pattern[3..];
+        }
+        else
+        {
+            var builder = new StringBuilder("^");
+            var performerCount = 0;
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var position = 0;
+            foreach (Match match in Token.Matches(pattern))
+            {
+                builder.Append(Literal(pattern[position..match.Index]));
+                var name = match.Groups[1].Value.ToLowerInvariant();
+                if (name is "" or "*")
+                    name = "ignore";
+                if (name == "performers")
+                    name = "performer";
+                if (!Fields.Contains(name))
+                    throw new RuleException(index, $"Unknown token {{{match.Groups[1].Value}}}. Use {{title}}, {{date}}, {{studio}}, {{performer}} or {{ignore}}.");
+                if (name == "ignore")
+                    builder.Append(".*?");
+                else if (name == "performer")
+                    builder.Append($"(?<performer{(++performerCount == 1 ? "" : performerCount.ToString(CultureInfo.InvariantCulture))}>.+?)");
+                else if (!used.Add(name))
+                    throw new RuleException(index, $"{{{name}}} appears twice.");
+                else if (name == "date")
+                    builder.Append($"(?<date>{DateShape})");
+                else
+                    builder.Append($"(?<{name}>.+?)");
+                position = match.Index + match.Length;
+            }
+            builder.Append(Literal(pattern[position..])).Append('$');
+            expression = builder.ToString();
+        }
+
+        try
+        {
+            Regex = new Regex(expression, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RuleException(index, "The regular expression is not valid: " + ex.Message);
+        }
+        if (!Regex.GetGroupNames().Any(group => group is "title" or "date" or "studio" || group.StartsWith("performer", StringComparison.Ordinal)))
+            throw new RuleException(index, "The rule reads nothing. Add {title}, {date}, {studio} or {performer}.");
+    }
+
+    public int Index { get; }
+    public RuleScope Scope { get; }
+    public Regex Regex { get; }
+
+    public bool AppliesTo(bool isFile) => Scope == RuleScope.Both || (Scope == RuleScope.Files) == isFile;
+
+    /// <summary>Spaces, _, . and - in a template match any run of those separators.</summary>
+    private static string Literal(string text)
+    {
+        var builder = new StringBuilder();
+        var inSeparator = false;
+        foreach (var c in text)
+        {
+            if (c is ' ' or '_' or '.' or '-')
+            {
+                if (!inSeparator)
+                    builder.Append(@"[\s._-]+");
+                inSeparator = true;
+                continue;
+            }
+            inSeparator = false;
+            builder.Append(Regex.Escape(c.ToString()));
+        }
+        return builder.ToString();
+    }
+
+    /// <summary>Compiles the enabled rules, keeping each rule's position in the saved list.</summary>
+    public static List<CompiledRule> CompileAll(IReadOnlyList<ParseRule> rules)
+        => rules.Select((rule, index) => (rule, index))
+            .Where(pair => pair.rule.Enabled && !string.IsNullOrWhiteSpace(pair.rule.Pattern))
+            .Select(pair => new CompiledRule(pair.index, pair.rule))
+            .ToList();
+}
+
+public sealed class RuleException(int index, string message) : Exception($"Rule {index + 1}: {message}")
+{
+    public int Index { get; } = index;
 }
 
 /// <summary>
@@ -229,8 +365,28 @@ public static class PathAnalyzer
     }
 
     /// <summary>Reads one folder or file name.</summary>
-    public static SegmentInfo AnalyzeSegment(string text, NameIndex performers, NameIndex studios, AnalyzerSettings settings)
+    public static SegmentInfo AnalyzeSegment(string text, NameIndex performers, NameIndex studios, AnalyzerSettings settings, bool isFile = false)
     {
+        foreach (var rule in settings.Rules)
+        {
+            if (!rule.AppliesTo(isFile))
+                continue;
+            Match match;
+            try
+            {
+                match = rule.Regex.Match(text);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                continue;
+            }
+            if (match.Success)
+                return FromRule(rule, match, performers, studios, settings);
+        }
+
+        if (!settings.BuiltInDetection)
+            return new SegmentInfo(null, null, [], string.Empty);
+
         var removed = new List<(int Start, int End)>();
 
         var date = FindDate(text, out var dateSpan);
@@ -274,6 +430,46 @@ public static class PathAnalyzer
         return new SegmentInfo(date, studio, found, CleanTitle(text, removed));
     }
 
+    private static SegmentInfo FromRule(CompiledRule rule, Match match, NameIndex performers, NameIndex studios, AnalyzerSettings settings)
+    {
+        string? Group(string name) => match.Groups[name] is { Success: true } group && group.Value.Trim().Length > 0 ? group.Value.Trim() : null;
+
+        var date = Group("date") is { } dateText ? FindDate(dateText, out _) : null;
+
+        NamedEntity? studio = null;
+        if (Group("studio") is { } studioText)
+            studio = studios.FindExact(studioText) ?? studios.FindAll(NameIndex.SplitWords(studioText)).Select(found => found.Entity).FirstOrDefault();
+
+        var people = new List<NamedEntity>();
+        foreach (var name in rule.Regex.GetGroupNames().Where(name => name.StartsWith("performer", StringComparison.Ordinal)))
+        {
+            if (Group(name) is not { } performerText)
+                continue;
+            var found = performers.FindExact(performerText) is { } exact
+                ? [exact]
+                : performers.FindAll(NameIndex.SplitWords(performerText)).Select(match => match.Entity).ToList();
+            foreach (var person in found)
+                if (people.All(existing => existing.Id != person.Id))
+                    people.Add(person);
+        }
+
+        var title = string.Empty;
+        if (Group("title") is { } titleText)
+        {
+            var removed = new List<(int Start, int End)>();
+            foreach (var ignored in settings.IgnoredWords.Where(word => !string.IsNullOrWhiteSpace(word)))
+            {
+                var pattern = new Regex($@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(ignored.Trim())}(?![\p{{L}}\p{{N}}])",
+                    RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+                foreach (Match ignoredMatch in pattern.Matches(titleText))
+                    removed.Add((ignoredMatch.Index, ignoredMatch.Index + ignoredMatch.Length));
+            }
+            title = CleanTitle(titleText, removed);
+        }
+
+        return new SegmentInfo(date, studio, people, title, rule.Index);
+    }
+
     /// <summary>Combines what every part of the path says into one proposal.</summary>
     public static PathProposal Propose(
         PathContext context,
@@ -312,9 +508,11 @@ public static class PathAnalyzer
         NamedEntity? studio = null;
         string? title = null;
         var first = true;
+        var reports = new List<SegmentReport>();
         foreach (var (text, isFile) in sources)
         {
-            var info = AnalyzeSegment(text, performers, studios, settings);
+            var info = AnalyzeSegment(text, performers, studios, settings, isFile);
+            reports.Add(new SegmentReport(text, isFile, info));
             date ??= info.Date;
             studio ??= info.Studio;
             foreach (var person in info.Performers)
@@ -325,7 +523,11 @@ public static class PathAnalyzer
             {
                 // The gallery is named by its own folder (or zip). An image only by its file name,
                 // and only when image titles are turned on.
+                // A rule that reads a {title} from a file name is an explicit ask, so it counts even
+                // with image titles turned off.
                 if (kind == ItemKind.Gallery)
+                    title = NullIfEmpty(info.Title);
+                else if (isFile && info.Rule is not null)
                     title = NullIfEmpty(info.Title);
                 else if (isFile && settings.ImageTitles)
                     title = ImageTitle(info.Title);
@@ -333,7 +535,7 @@ public static class PathAnalyzer
             }
         }
 
-        return new PathProposal(title, date, studio, people, unknown);
+        return new PathProposal(title, date, studio, people, unknown) { Segments = reports };
     }
 
     internal static PathDate? FindDate(string text, out (int Start, int End)? span)

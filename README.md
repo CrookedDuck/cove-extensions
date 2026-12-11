@@ -69,6 +69,8 @@ IMAGE_ROOT/performers/PERFORMER_NAME/[any folders…]/[file]
 - **Images** get their title from the file name only if you turn that on. Camera names and bare numbers are skipped.
 - **`.noscan`.** A folder that holds a `.noscan` file is left alone, and so is everything below it. You can change the file name in the settings.
 
+**Your own rules.** Under **Parsing rules** in the settings you can add rules that are tried in order on every folder name and file name, before the built-in detection. Each rule is a template such as `{date} {studio} - {title}` or `{title} ({studio}, {date})`, using `{title}`, `{date}`, `{studio}`, `{performer}` (as often as needed) and `{ignore}`. Spaces, `_`, `.` and `-` in a template match any run of those characters. A rule must match the whole name. Start a rule with `re:` to write a regular expression with the named groups `title`, `date`, `studio` and `performer`. A rule can apply to folders, file names or both, and you can turn the built-in detection off for names no rule matches. A `{title}` that a file-name rule reads is used even with image titles turned off. **Try a path** shows what the rules on screen read from a path, segment by segment, before you save.
+
 By default it only fills empty fields, adds performers but never removes them, and skips items marked organized.
 
 Open **Settings → Extensions → Path Parser** (`/settings/path-parser`) to save the settings, preview what would change, and then apply the changes to the selected items or to everything. It also adds a **Fill in images and galleries from their folders** task. With **Fill in new items after each scan** turned on, it handles new images and galleries a few seconds after a scan adds them.

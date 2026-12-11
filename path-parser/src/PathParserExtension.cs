@@ -16,6 +16,7 @@ namespace PathParser;
 
 public sealed record PreviewRequest(string Kind, int? Cursor, int? Limit);
 public sealed record ApplyRequest(string Kind, List<int> Ids);
+public sealed record TestRequest(string Path, string? Kind, PathParserOptions? Options);
 public sealed record ApplyResult(string Kind, int Updated, int Scanned, int? NextCursor);
 
 /// <summary>
@@ -184,11 +185,34 @@ public sealed class PathParserExtension : FullExtensionBase
                 if (options is null)
                     return Results.BadRequest(new { error = "Send the settings as JSON." });
                 options.Normalized();
+                if (options.RuleError() is { } ruleError)
+                    return Results.BadRequest(new { error = ruleError });
                 await Store.SetAsync(PathParserOptions.StoreKey, JsonSerializer.Serialize(options, PathParserOptions.Json), ct);
                 return Results.Json(options, PathParserOptions.Json);
             })
             .RequireCovePermission(Permissions.ExtensionsConfigure)
             .WithName("PathParserSaveOptions");
+
+        // Reads a typed path with the settings on screen, saved or not, so a rule can be tried before saving.
+        endpoints.MapPost(RouteBase + "/test", async (TestRequest body, DbContext db, CancellationToken ct) =>
+            {
+                ItemKind kind;
+                try
+                {
+                    kind = Planner.ParseKind(body.Kind ?? "image");
+                }
+                catch (ArgumentException ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
+                var options = body.Options?.Normalized() ?? await LoadOptionsAsync(ct);
+                if (options.RuleError() is { } ruleError)
+                    return Results.BadRequest(new { error = ruleError });
+                var result = await new Planner(db, options).TestAsync(body.Path ?? string.Empty, kind, ct);
+                return Results.Json(result, PathParserOptions.Json);
+            })
+            .RequireCovePermission(PermissionMode.Any, Permissions.ImagesRead, Permissions.GalleriesRead)
+            .WithName("PathParserTest");
 
         endpoints.MapPost(RouteBase + "/preview", async (PreviewRequest body, DbContext db, ICurrentPrincipalAccessor principal, CancellationToken ct) =>
             {

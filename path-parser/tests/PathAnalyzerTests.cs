@@ -210,4 +210,98 @@ public class PathAnalyzerTests
         var index = new NameIndex([new NamedEntity(5, "Zoë Szép", [])]);
         Assert.Equal(5, index.FindExact("Zoe_Szep")?.Id);
     }
+
+    private static AnalyzerSettings WithRules(params (string Pattern, RuleScope Scope)[] rules)
+        => new()
+        {
+            Rules = CompiledRule.CompileAll(rules.Select(rule => new ParseRule { Pattern = rule.Pattern, AppliesTo = rule.Scope }).ToList()),
+        };
+
+    private static PathProposal GalleryWith(string folder, AnalyzerSettings settings)
+        => PathAnalyzer.Propose(PathAnalyzer.Locate(folder, false, ["performers"])!, ItemKind.Gallery, Performers, Studios, settings);
+
+    [Fact]
+    public void TemplateRuleReadsFieldsInItsOwnOrder()
+    {
+        // Without the rule "Holiday" would be part of the title and no studio would be found.
+        var settings = WithRules(("{title} ({studio}, {date})", RuleScope.Folders));
+        var proposal = GalleryWith("/pics/performers/bella/Red Dress Holiday (Sunset Studios, 03.05.2021)", settings);
+        Assert.Equal("Red Dress Holiday", proposal.Title);
+        Assert.Equal(Studio, proposal.Studio);
+        Assert.Equal(new PathDate(new DateOnly(2021, 5, 3), DateGrain.Day), proposal.Date);
+        Assert.Equal(0, proposal.Segments[0].Info.Rule);
+    }
+
+    [Fact]
+    public void TemplateSeparatorsMatchAnySeparatorRun()
+    {
+        var settings = WithRules(("{date} - {title}", RuleScope.Both));
+        Assert.Equal("Garden Party", GalleryWith("/pics/performers/bella/2020_07_01__Garden_Party", settings).Title);
+        Assert.Equal("Garden Party", GalleryWith("/pics/performers/bella/2020-07-01 - Garden Party", settings).Title);
+    }
+
+    [Fact]
+    public void RulesAreTriedInOrderAndBuiltInDetectionHandlesTheRest()
+    {
+        var settings = WithRules(("{studio} {date} {title}", RuleScope.Folders), ("{title} {date}", RuleScope.Folders));
+        Assert.Equal(1, GalleryWith("/pics/performers/bella/Lake Trip 2019", settings).Segments[0].Info.Rule);
+        var none = GalleryWith("/pics/performers/bella/Just A Name", settings);
+        Assert.Null(none.Segments[0].Info.Rule);
+        Assert.Equal("Just A Name", none.Title);
+    }
+
+    [Fact]
+    public void BuiltInDetectionCanBeTurnedOff()
+    {
+        var settings = new AnalyzerSettings { BuiltInDetection = false };
+        var proposal = GalleryWith("/pics/performers/bella/2019 MetArt Red Dress", settings);
+        Assert.Null(proposal.Title);
+        Assert.Null(proposal.Date);
+        Assert.Equal([Bella], proposal.Performers); // the performer folder still counts
+    }
+
+    [Fact]
+    public void FileRulesOnlyApplyToFileNames()
+    {
+        var settings = new AnalyzerSettings
+        {
+            Rules = CompiledRule.CompileAll([new ParseRule { Pattern = "{performer} {title} {ignore}", AppliesTo = RuleScope.Files }]),
+        };
+        var context = PathAnalyzer.Locate("/pics/performers/bella/Set/eve-sunbathing-003.jpg", true, ["performers"])!;
+        var proposal = PathAnalyzer.Propose(context, ItemKind.Image, Performers, Studios, settings);
+        // A {title} from a file rule is used even with image titles off.
+        Assert.Equal("sunbathing", proposal.Title);
+        Assert.Equal([Bella, Eve], proposal.Performers);
+        Assert.Null(proposal.Segments[1].Info.Rule); // the folder "Set"
+    }
+
+    [Fact]
+    public void RegexRulesUseNamedGroups()
+    {
+        var settings = WithRules(("re:^(?<studio>[^_]+)_(?<date>\\d{8})_(?<title>.+)$", RuleScope.Folders));
+        var proposal = GalleryWith("/pics/performers/bella/MetArt_20180612_Blue_Sky", settings);
+        Assert.Equal(Met, proposal.Studio);
+        Assert.Equal(new PathDate(new DateOnly(2018, 6, 12), DateGrain.Day), proposal.Date);
+        Assert.Equal("Blue Sky", proposal.Title);
+    }
+
+    [Theory]
+    [InlineData("{name} - {title}", "Unknown token {name}")]
+    [InlineData("{title} {title}", "appears twice")]
+    [InlineData("just text", "reads nothing")]
+    [InlineData("re:(?<title>[", "not valid")]
+    public void BadRulesAreRefusedWithTheirNumber(string pattern, string message)
+    {
+        var error = Assert.Throws<RuleException>(() => CompiledRule.CompileAll([new ParseRule { Pattern = "{title}" }, new ParseRule { Pattern = pattern }]));
+        Assert.StartsWith("Rule 2:", error.Message);
+        Assert.Contains(message, error.Message);
+    }
+
+    [Fact]
+    public void DisabledRulesAreSkipped()
+    {
+        var rules = CompiledRule.CompileAll([new ParseRule { Pattern = "{nonsense}", Enabled = false }, new ParseRule { Pattern = "{title}" }]);
+        Assert.Single(rules);
+        Assert.Equal(1, rules[0].Index);
+    }
 }

@@ -28,16 +28,102 @@ function Check({ label, hint, checked, onChange, disabled }) {
   </label>;
 }
 
+
+const scopes = [["both", "Folders and file names"], ["folders", "Folders"], ["files", "File names"]];
+
+function RulesEditor({ rules, setRules, builtIn, setBuiltIn, busy }) {
+  const update = (index, patch) => setRules(rules.map((rule, at) => at === index ? { ...rule, ...patch } : rule));
+  const move = (index, by) => {
+    const next = [...rules];
+    const [rule] = next.splice(index, 1);
+    next.splice(index + by, 0, rule);
+    setRules(next);
+  };
+  return <>
+    <h3>Parsing rules</h3>
+    <p>Each folder name and file name is checked against these rules from top to bottom. The first one that matches the whole name decides what is read from it.
+      Tokens: <code>{"{title}"}</code> <code>{"{date}"}</code> <code>{"{studio}"}</code> <code>{"{performer}"}</code> (as often as needed) and <code>{"{ignore}"}</code>.
+      Spaces, <code>_</code>, <code>.</code> and <code>-</code> in a rule match any of them. Start a rule with <code>re:</code> to write a regular expression with named groups instead.</p>
+    {rules.length > 0 && <ol className="pp-rules">{rules.map((rule, index) => <li key={index}>
+      <input type="checkbox" aria-label="Use this rule" checked={rule.enabled} disabled={busy} onChange={event => update(index, { enabled: event.target.checked })} />
+      <input className="pp-pattern" value={rule.pattern} disabled={busy} placeholder="{date} {studio} - {title}"
+        onChange={event => update(index, { pattern: event.target.value })} />
+      <select value={rule.appliesTo} disabled={busy} onChange={event => update(index, { appliesTo: event.target.value })}>
+        {scopes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <button type="button" aria-label="Move up" disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
+      <button type="button" aria-label="Move down" disabled={busy || index === rules.length - 1} onClick={() => move(index, 1)}>↓</button>
+      <button type="button" aria-label="Remove rule" disabled={busy} onClick={() => setRules(rules.filter((_, at) => at !== index))}>✕</button>
+    </li>)}</ol>}
+    <div className="pp-tools">
+      <button type="button" disabled={busy} onClick={() => setRules([...rules, { pattern: "", appliesTo: "both", enabled: true }])}>Add rule</button>
+      <Check label="Use the built-in detection for names no rule matches" checked={builtIn} disabled={busy} onChange={setBuiltIn} />
+    </div>
+  </>;
+}
+
+function TestBox({ draft, busy }) {
+  const [path, setPath] = useState("");
+  const [kind, setKind] = useState("image");
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+
+  async function test() {
+    setError("");
+    setResult(null);
+    try {
+      setResult(await call("/test", "POST", { path, kind, options: draft() }));
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
+  const ruleName = index => index == null ? "built-in" : `rule ${index + 1}`;
+  return <>
+    <h3>Try a path</h3>
+    <p>Paste a full path to see what the rules above read from it, before you save.</p>
+    <div className="pp-tools">
+      <input className="pp-pattern" value={path} disabled={busy} placeholder="/pics/performers/anna-maria/2021-05-03 Sunset Studios - Beach Day/IMG_0001.jpg"
+        onChange={event => setPath(event.target.value)} onKeyDown={event => { if (event.key === "Enter") test(); }} />
+      <select value={kind} disabled={busy} onChange={event => setKind(event.target.value)}>
+        <option value="image">Image</option>
+        <option value="gallery">Gallery folder</option>
+      </select>
+      <button type="button" disabled={busy || !path.trim()} onClick={test}>Test</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {result && !result.located && <p role="status">This path is not below a performers folder, so it would be left alone.</p>}
+    {result?.located && <div className="pp-test">
+      <dl>
+        <dt>Title</dt><dd>{result.title ?? "—"}</dd>
+        <dt>Date</dt><dd>{result.date ?? "—"}</dd>
+        <dt>Studio</dt><dd>{result.studio ?? "—"}</dd>
+        <dt>Performers</dt><dd>{result.performers.length ? result.performers.join(", ") : "—"}
+          {result.unknownPerformer && <small> (Cove has no performer for the folder “{result.unknownPerformer}”)</small>}</dd>
+      </dl>
+      <table>
+        <thead><tr><th>Name</th><th>Read by</th><th>Title</th><th>Date</th><th>Studio</th><th>Performers</th></tr></thead>
+        <tbody>{result.segments.map((segment, index) => <tr key={index}>
+          <td>{segment.text}</td><td>{ruleName(segment.rule)}</td><td>{segment.title ?? ""}</td>
+          <td>{segment.date ?? ""}</td><td>{segment.studio ?? ""}</td><td>{segment.performers.join(", ")}</td>
+        </tr>)}</tbody>
+      </table>
+      <small>Nearest first. The date and studio come from the first name that has one.</small>
+    </div>}
+  </>;
+}
+
 function Settings({ options, setOptions, busy, onSaved }) {
   const [roots, setRoots] = useState(options.performerRoots.join(", "));
   const [ignored, setIgnored] = useState(options.ignoredWords.join(", "));
   const [state, setState] = useState("");
   const set = (key, value) => setOptions({ ...options, [key]: value });
+  const draft = () => ({ ...options, performerRoots: splitList(roots), ignoredWords: splitList(ignored) });
 
   async function save() {
     setState("Saving…");
     try {
-      const saved = await call("/options", "PUT", { ...options, performerRoots: splitList(roots), ignoredWords: splitList(ignored) });
+      const saved = await call("/options", "PUT", draft());
       setOptions(saved);
       setRoots(saved.performerRoots.join(", "));
       setIgnored(saved.ignoredWords.join(", "));
@@ -57,6 +143,9 @@ function Settings({ options, setOptions, busy, onSaved }) {
       <label>Skip folders holding <input value={options.noScanFile} disabled={busy} onChange={event => set("noScanFile", event.target.value)} placeholder=".noscan" /></label>
       <label className="pp-wide">Words to drop from titles <input value={ignored} disabled={busy} onChange={event => setIgnored(event.target.value)} placeholder="imageset, web-dl" /></label>
     </div>
+    <RulesEditor rules={options.rules} setRules={rules => set("rules", rules)}
+      builtIn={options.builtInDetection} setBuiltIn={value => set("builtInDetection", value)} busy={busy} />
+    <TestBox draft={draft} busy={busy} />
     <h3>What to fill in</h3>
     <div className="pp-checks">
       <Check label="Images" checked={options.images} disabled={busy} onChange={value => set("images", value)} />
