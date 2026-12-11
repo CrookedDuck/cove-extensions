@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyAll, applySelected, collectPreview, describeChange, mergeUnknown, shortPath, splitList } from "../src/pathparser.js";
+import { performerName, applyAll, applySelected, collectPreview, describeChange, mergeUnknown, shortPath, splitList } from "../src/pathparser.js";
 
 test("splitList trims and drops empties", () => {
   assert.deepEqual(splitList(" performers, models ,,\nstars"), ["performers", "models", "stars"]);
@@ -52,4 +52,10 @@ test("applyAll follows the cursor to the end", async () => {
   const post = async (path, body) => { cursors.push(body.cursor); return results.shift(); };
   assert.deepEqual(await applyAll(post, "gallery"), { updated: 3, scanned: 250 });
   assert.deepEqual(cursors, [0, 200]);
+});
+
+test("performerName turns folder names into names", () => {
+  assert.equal(performerName("anna-maria"), "Anna Maria");
+  assert.equal(performerName("zoe_de-la-cruz"), "Zoe De La Cruz");
+  assert.equal(performerName("Bella"), "Bella");
 });

@@ -1,6 +1,6 @@
 import React from "@cove/runtime/react";
 import { extensionFetch } from "@cove/runtime/api";
-import { applyAll, applySelected, collectPreview, describeChange, mergeUnknown, shortPath, splitList } from "./pathparser.js";
+import { applyAll, applySelected, collectPreview, describeChange, mergeUnknown, performerName, shortPath, splitList } from "./pathparser.js";
 import "./style.css";
 
 const { useEffect, useRef, useState } = React;
@@ -82,14 +82,15 @@ function UnknownPerformers({ entries, busy, onCreated }) {
   const [error, setError] = useState("");
   if (!entries.length) return null;
 
-  async function create(name) {
+  async function create(folder) {
+    const name = performerName(folder);
     setError("");
     try {
       const response = await extensionFetch("/api/performers", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
       });
       if (!response.ok) throw new Error(`Creating ${name} returned ${response.status}`);
-      setCreated(new Set([...created, name]));
+      setCreated(new Set([...created, folder]));
       onCreated?.();
     } catch (failure) {
       setError(failure.message);
@@ -101,8 +102,8 @@ function UnknownPerformers({ entries, busy, onCreated }) {
     <p>Add these performers (or an alias on an existing one) and preview again to link their images.</p>
     <ul className="pp-unknown">{entries.map(entry => <li key={entry.name}>
       <span>{entry.name} <small>{entry.count} items</small></span>
-      {created.has(entry.name) ? <small>Created</small>
-        : <button type="button" disabled={busy} onClick={() => create(entry.name)}>Create performer</button>}
+      {created.has(entry.name) ? <small>Created {performerName(entry.name)}</small>
+        : <button type="button" disabled={busy} onClick={() => create(entry.name)}>Create “{performerName(entry.name)}”</button>}
     </li>)}</ul>
     {error && <p role="alert">{error}</p>}
   </section>;

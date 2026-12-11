@@ -136,6 +136,10 @@ public class PathAnalyzerTests
     {
         Assert.Equal([Anna], Gallery("/pics/performers/anna_m/Set").Performers);
         Assert.Equal([Anna], Gallery("/pics/performers/ANNA.MARIA/Set").Performers);
+        // The usual layout: lowercase, first and last name joined by a dash.
+        Assert.Equal([Anna], Gallery("/pics/performers/anna-maria/Set").Performers);
+        var hyphenated = new NameIndex([new NamedEntity(7, "Mary-Jane Smith", [])]);
+        Assert.Equal(7, hyphenated.FindExact("mary-jane-smith")?.Id);
     }
 
     [Fact]

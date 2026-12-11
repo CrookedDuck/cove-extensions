@@ -57,7 +57,7 @@ The browser side (CORS, Chrome's local network rules, the fallback tab) is teste
 IMAGE_ROOT/performers/PERFORMER_NAME/[any folders…]/[file]
 ```
 
-- **Performer folder.** The folder below `performers` names the performer. It matches a Cove performer's name or alias. Case, accents and `_`/`.` separators don't matter. Cove's performers are never created automatically. The page lists performer folders that Cove doesn't know and has a **Create performer** button for each one.
+- **Performer folder.** The folder below `performers` names the performer. It matches a Cove performer's name or alias. Case, accents and separators don't matter, so `anna-maria` matches "Anna Maria". Cove's performers are never created automatically. The page lists performer folders that Cove doesn't know and has a button for each one that creates the performer from the folder name (`anna-maria` becomes "Anna Maria").
 - **Folders below it, and the file name.** These may hold any of the following, in any order:
   - A **date**: `2021-05-03`, `2021.05.03`, `20210503` (including camera names like `IMG_20210503_…`), `24.12.2020`, `2021-05` or `2019`.
   - A **studio**: only studios already in Cove, by name or alias.
