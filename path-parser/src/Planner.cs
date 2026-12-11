@@ -22,6 +22,19 @@ public sealed record ItemPlan(
 
 public sealed record UnknownPerformer(string Name, int Count);
 
+public sealed record TestSegment(string Text, bool IsFile, int? Rule, string? Date, string? Studio, IReadOnlyList<string> Performers, string? Title);
+
+/// <summary>What the rules read from a path typed into the settings page.</summary>
+public sealed record TestResult(
+    bool Located,
+    string? PerformerFolder,
+    string? UnknownPerformer,
+    string? Title,
+    string? Date,
+    string? Studio,
+    IReadOnlyList<string> Performers,
+    IReadOnlyList<TestSegment> Segments);
+
 public sealed record PlanPage(
     string Kind,
     IReadOnlyList<ItemPlan> Rows,
@@ -123,6 +136,34 @@ public sealed class Planner
             organized,
             unchanged,
             unknown.Select(pair => new UnknownPerformer(pair.Key, pair.Value)).OrderBy(entry => entry.Name).ToList());
+    }
+
+    /// <summary>Reads a path the way a preview would, without looking it up in the library.</summary>
+    public async Task<TestResult> TestAsync(string path, ItemKind kind, CancellationToken ct)
+    {
+        await LoadNamesAsync(ct);
+        var normalized = (path ?? string.Empty).Trim().Replace('\\', '/').TrimEnd('/');
+        var isFile = kind == ItemKind.Image || System.IO.Path.HasExtension(normalized.Split('/')[^1]);
+        var context = PathAnalyzer.Locate(normalized, isFile, _options.PerformerRoots);
+        if (context is null)
+            return new TestResult(false, null, null, null, null, null, [], []);
+        var proposal = PathAnalyzer.Propose(context, kind, _performers!, _studios!, _settings);
+        return new TestResult(
+            true,
+            context.PerformerFolder,
+            proposal.UnknownPerformerFolder,
+            proposal.Title,
+            proposal.Date?.ToString(),
+            proposal.Studio?.Name,
+            proposal.Performers.Select(performer => performer.Name).ToList(),
+            proposal.Segments.Select(segment => new TestSegment(
+                segment.Text,
+                segment.IsFile,
+                segment.Info.Rule,
+                segment.Info.Date?.ToString(),
+                segment.Info.Studio?.Name,
+                segment.Info.Performers.Select(performer => performer.Name).ToList(),
+                segment.Info.Title.Length > 0 ? segment.Info.Title : null)).ToList());
     }
 
     /// <summary>Writes the planned changes. Returns the ids that changed.</summary>

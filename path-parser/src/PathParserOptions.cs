@@ -11,6 +11,7 @@ public sealed class PathParserOptions
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     /// <summary>Folder names that hold one folder per performer, such as "performers".</summary>
@@ -41,6 +42,26 @@ public sealed class PathParserOptions
     /// <summary>Words that never belong in a title, such as "imageset".</summary>
     public List<string> IgnoredWords { get; set; } = [];
 
+    /// <summary>The user's parsing rules, tried in order on every folder name and file name.</summary>
+    public List<ParseRule> Rules { get; set; } = [];
+
+    /// <summary>Use the built-in detection for a name no rule matches.</summary>
+    public bool BuiltInDetection { get; set; } = true;
+
+    /// <summary>The first rule that does not compile, as a message naming it, or null.</summary>
+    public string? RuleError()
+    {
+        try
+        {
+            CompiledRule.CompileAll(Rules);
+            return null;
+        }
+        catch (RuleException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     public PathParserOptions Normalized()
     {
         PerformerRoots = PerformerRoots
@@ -58,6 +79,9 @@ public sealed class PathParserOptions
             .Where(word => word.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        Rules = (Rules ?? []).Where(rule => rule is not null).ToList();
+        foreach (var rule in Rules)
+            rule.Pattern = (rule.Pattern ?? string.Empty).Trim();
         return this;
     }
 
@@ -66,6 +90,13 @@ public sealed class PathParserOptions
         PerformerRoots = PerformerRoots,
         IgnoredWords = IgnoredWords,
         ImageTitles = ImageTitles,
+        BuiltInDetection = BuiltInDetection,
+        // A stored rule that no longer compiles is left out rather than stopping every run.
+        Rules = Rules.Select((rule, index) => (rule, index))
+            .Where(pair => pair.rule.Enabled && pair.rule.Pattern.Length > 0)
+            .Select(pair => { try { return new CompiledRule(pair.index, pair.rule); } catch (RuleException) { return null; } })
+            .OfType<CompiledRule>()
+            .ToList(),
     };
 
     public static PathParserOptions Parse(string? json)
