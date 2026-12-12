@@ -25,6 +25,12 @@ public sealed class CopyOptions
     /// Tags and performers are only ever added.</summary>
     public bool Overwrite { get; set; }
 
+    /// <summary>Only copy from galleries marked organized; other galleries are skipped.</summary>
+    public bool OnlyOrganizedGalleries { get; set; }
+
+    /// <summary>Report what would change without saving anything.</summary>
+    public bool DryRun { get; set; }
+
     /// <summary>Leave images marked organized alone.</summary>
     public bool SkipOrganized { get; set; } = true;
 

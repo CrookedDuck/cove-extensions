@@ -96,6 +96,11 @@ Upload `path-parser/artifacts/PathParser.zip` through **Install from ZIP**. Need
 
 Open **Settings → Extensions → Copy Gallery to Images** (`/settings/gallery-copy`) to choose the fields: performers, tags, studio, date and photographer by default, and code and details if you turn them on. Tags and performers are added, never removed. Studio, date, photographer, code and details only fill empty fields, unless you turn on **Replace values the image already has**. Images marked organized are skipped unless you turn that off. An empty field on the gallery never clears the image's value.
 
+Two more options:
+
+- **Only copy from galleries marked organized.** Galleries that aren't marked organized are skipped, and the message says how many were.
+- **Dry run.** Copy to images only reports what it would change, such as `Would update 3 of 4 images in “Beach Day” (performers on 2, tags on 3, studio on 1)`, and saves nothing. The gallery page's button then reads **Copy to images (dry run)** and doesn't ask for confirmation. Turn it off to apply.
+
 ### Build on Linux
 
 Install the .NET 10 SDK and `zip`. From this repository root, run:

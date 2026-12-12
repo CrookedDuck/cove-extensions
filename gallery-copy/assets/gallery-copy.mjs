@@ -68,7 +68,8 @@ function GalleryCopySettings() {
   return h("div", { style: { display: "grid", gap: "12px", maxWidth: "40rem" } },
     h("p", null, "On a gallery's page, or with galleries selected in a list, ",
       h("b", null, "Copy to images"),
-      " puts the fields below on every image in the gallery. It runs only when you press it."),
+      " puts the fields below on every image in the gallery. It runs only when you press it. ",
+      "Turn on ", h("b", null, "Dry run"), " to see what it would change first."),
     h("fieldset", { style: { display: "grid", gap: "6px", border: "none", padding: 0 } },
       h("legend", { style: { fontWeight: 600, marginBottom: "4px" } }, "Fields to copy"),
       ...FIELDS.map(([key, label, hint]) =>
@@ -77,7 +78,11 @@ function GalleryCopySettings() {
       h("legend", { style: { fontWeight: 600, marginBottom: "4px" } }, "How"),
       h(Check, { label: "Replace values the image already has", hint: "studio, date, photographer, code and details; otherwise only empty fields are filled",
         checked: options.overwrite, disabled: busy, onChange: set("overwrite") }),
-      h(Check, { label: "Skip images marked organized", checked: options.skipOrganized, disabled: busy, onChange: set("skipOrganized") })),
+      h(Check, { label: "Only copy from galleries marked organized", hint: "other galleries are skipped",
+        checked: options.onlyOrganizedGalleries, disabled: busy, onChange: set("onlyOrganizedGalleries") }),
+      h(Check, { label: "Skip images marked organized", checked: options.skipOrganized, disabled: busy, onChange: set("skipOrganized") }),
+      h(Check, { label: "Dry run", hint: "Copy to images only reports what it would change and saves nothing",
+        checked: options.dryRun, disabled: busy, onChange: set("dryRun") })),
     h("div", null, h("button", { type: "button", className: SAVE_BUTTON, disabled: busy, onClick: save }, "Save")),
     h("p", { role: "status" }, status));
 }
@@ -95,15 +100,23 @@ export function confirmText(gallery) {
 function GalleryCopyButton({ gallery }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = React.useState(false);
+  const [dryRun, setDryRun] = React.useState(false);
+  // Re-read on every gallery so a changed setting shows without reloading the page.
+  React.useEffect(() => {
+    call("GET").then((options) => setDryRun(!!options.dryRun), () => {});
+  }, [gallery?.id]);
   if (!gallery?.id) return null;
 
   const run = async () => {
-    if (!window.confirm(confirmText(gallery))) return;
+    // A dry run saves nothing, so it needs no confirmation.
+    if (!dryRun && !window.confirm(confirmText(gallery))) return;
     setBusy(true);
     try {
       const result = await call("POST", { entityIds: [gallery.id] }, "/copy");
-      queryClient.invalidateQueries();
+      setDryRun(!!result.dryRun);
       window.alert(result.message);
+      // After the alert: Cove caches reads for a second, so an immediate refetch can return the old values.
+      if (!result.dryRun) queryClient.invalidateQueries();
     } catch (error) {
       window.alert(error.message || "Copying to images failed.");
     } finally {
@@ -113,7 +126,7 @@ function GalleryCopyButton({ gallery }) {
 
   return h("button", { type: "button", className: HERO_BUTTON, disabled: busy, onClick: run,
     title: "Copy this gallery's performers, tags, studio and other details to its images" },
-    busy ? "Copying…" : "Copy to images");
+    busy ? "Copying…" : dryRun ? "Copy to images (dry run)" : "Copy to images");
 }
 
 export default {

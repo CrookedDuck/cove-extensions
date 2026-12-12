@@ -89,33 +89,13 @@ public sealed class GalleryCopyExtension : FullExtensionBase
                 foreach (var id in ids)
                     if (await copier.CopyAsync(id, changed, ct) is { } result)
                         results.Add(result);
-                Announce(changed);
-                return Results.Json(new { message = Describe(results, options), galleries = results }, CopyOptions.Json);
+                if (!options.DryRun)
+                    Announce(changed);
+                return Results.Json(new { message = Summary.Describe(results, options), dryRun = options.DryRun, galleries = results }, CopyOptions.Json);
             })
             .RequireCovePermission(Permissions.ImagesWrite)
             .WithName("GalleryCopyRun");
     }
-
-    internal static string Describe(IReadOnlyList<GalleryResult> results, CopyOptions options)
-    {
-        if (results.Count == 0)
-            return "The gallery no longer exists.";
-        var images = results.Sum(result => result.Images);
-        var updated = results.Sum(result => result.Updated);
-        var where = results.Count == 1
-            ? (string.IsNullOrWhiteSpace(results[0].Title) ? "the gallery" : $"“{results[0].Title}”")
-            : $"{results.Count} galleries";
-        if (images == 0)
-            return $"There are no images in {where}.";
-        var text = updated == 0
-            ? $"Nothing to change on the {Count(images, "image")} in {where}."
-            : $"Updated {updated} of {Count(images, "image")} in {where}.";
-        if (options.SkipOrganized && updated < images)
-            text += " Images marked organized are left alone.";
-        return text;
-    }
-
-    private static string Count(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
 
     private async Task<CopyOptions> LoadOptionsAsync(CancellationToken ct)
         => CopyOptions.Parse(await Store.GetAsync(CopyOptions.StoreKey, ct));
