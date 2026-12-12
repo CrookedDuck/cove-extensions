@@ -222,13 +222,15 @@ public sealed class Mover(DbContext db, FolderOptions options, IReadOnlyList<str
     }
 
     /// <summary>Deletes <paramref name="folder"/> and then its parents while they are completely empty,
-    /// stopping at Cove's library folders.</summary>
+    /// stopping at Cove's library folders and the folders kept below them.</summary>
     private void RemoveIfEmpty(string folder, List<string> removed)
     {
         var current = folder;
         while (current is not null
                && PathText.ContainingRoot(current, libraryRoots) is { } root
-               && !PathText.Comparer.Equals(PathText.Normalize(root), current))
+               && !PathText.Comparer.Equals(PathText.Normalize(root), current)
+               // The folders kept below the library folder (such as a performer folder) stay too.
+               && PathText.FirstFolders(current, root, options.KeepFolders + 1) is not null)
         {
             try
             {

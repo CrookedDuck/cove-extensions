@@ -20,6 +20,10 @@ public sealed class FolderOptions
     /// Otherwise one of Cove's library folders.</summary>
     public string Under { get; set; } = "";
 
+    /// <summary>How many folders below the library folder stay as they are (such as a performer folder).
+    /// The template starts below them. 0: the template starts at the library folder.</summary>
+    public int KeepFolders { get; set; }
+
     /// <summary>Between names in $performers and $tags.</summary>
     public string Separator { get; set; } = ", ";
 

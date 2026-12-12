@@ -113,7 +113,7 @@ Upload `gallery-copy/artifacts/GalleryCopy.zip` through **Install from ZIP**. Ne
 
 ## Gallery Folders
 
-**Gallery Folders** moves each gallery's images into a folder named after the gallery, for example `IMAGE_ROOT/Sunset Studios/2021/Red Dress/`. Every file keeps its name. It runs only when you press it:
+**Gallery Folders** moves each gallery's images into a folder named after the gallery, for example `IMAGE_ROOT/Sunset Studios/2021/Red Dress/` or `IMAGE_ROOT/PERFORMER/Sunset Studios/Red Dress/`. Every file keeps its name. It runs only when you press it:
 
 - **On a gallery's page**, press **Move to folder** next to **Edit**.
 - **In the galleries list**, select galleries and press **Move to gallery folders** in the selection bar.
@@ -123,6 +123,8 @@ Upload `gallery-copy/artifacts/GalleryCopy.zip` through **Install from ZIP**. Ne
 
 **Under** is where the template starts: by default the Cove library folder the files are in now, or one of your library folders.
 
+**Keep the first … folders below the library folder** keeps folders such as a performer folder and starts the template below them. For a library laid out as `IMAGE_ROOT/PERFORMER/any/sub/folders/…`, set it to 1 and use `$studio/$gallery`: a gallery in `IMAGE_ROOT/Anna/2021/old set/` moves to `IMAGE_ROOT/Anna/Sunset Studios/Red Dress/`. Each performer folder keeps its own files, so a gallery with files in two performer folders gets a folder in each. Files that aren't that deep stay where they are, and the kept folders are never deleted.
+
 How it handles the awkward cases:
 
 - **Zip galleries** move as one zip, with the zip's name unchanged. Cove keeps reading the images inside it.
@@ -130,7 +132,7 @@ How it handles the awkward cases:
 - **Name collisions.** A file is never renamed or overwritten. When the new folder already holds a file with the same name, or two files of the gallery have the same name, that file stays where it is and the message lists it.
 - **Two galleries with the same name** never share a folder: the second one is left alone with a hint to add `$id` or `$date` to the template.
 - **Gallery folders.** A gallery made from a folder is linked to its new folder, so Cove's scan doesn't make a second gallery for it. A gallery without a folder is linked too unless you turn that off. Files left behind (see above) can still become a gallery of their own if **Create galleries from folders** is on in Cove.
-- **Empty folders** that the move leaves behind are deleted, unless you turn that off. Folders with anything left in them, and library folders, are never deleted.
+- **Empty folders** that the move leaves behind are deleted, unless you turn that off. Folders with anything left in them (such as a nested gallery's folder, or files that aren't images), library folders and the kept folders are never deleted.
 
 **Dry run** is on when you install it: the gallery button then reads **Move to folder (dry run)** and the bulk action only reports what it would move. Turn it off to move. **Undo the last run** in the settings moves the files of the last run back and points the galleries back at their old folders. The last 20 runs are kept.
 
