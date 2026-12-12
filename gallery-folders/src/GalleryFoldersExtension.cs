@@ -238,6 +238,7 @@ public sealed class GalleryFoldersExtension : FullExtensionBase
         id = plan.GalleryId,
         name = plan.Name,
         problem = plan.Problem,
+        missing = plan.MissingTokens,
         folder = plan.TargetFolder,
         relativeFolder = plan.RelativeFolder,
         moves = plan.Moved,

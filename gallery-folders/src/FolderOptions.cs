@@ -24,6 +24,10 @@ public sealed class FolderOptions
     /// The template starts below them. 0: the template starts at the library folder.</summary>
     public int KeepFolders { get; set; }
 
+    /// <summary>Leave a gallery alone when a token outside a { } group is empty for it, such as
+    /// $studio for a gallery without a studio. Tokens in { } groups stay optional.</summary>
+    public bool SkipMissingTokens { get; set; } = true;
+
     /// <summary>Between names in $performers and $tags.</summary>
     public string Separator { get; set; } = ", ";
 
