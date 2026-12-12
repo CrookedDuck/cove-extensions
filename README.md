@@ -86,3 +86,22 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `path-parser/artifacts/PathParser.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test path-parser/tests` and `npm test --prefix path-parser/frontend`.
+
+## Copy Gallery to Images
+
+**Copy Gallery to Images** copies a gallery's metadata onto every image in it. It runs only when you press it:
+
+- **On a gallery's page**, press **Copy to images** next to **Edit**.
+- **In the galleries list**, select galleries and press **Copy to images** in the selection bar.
+
+Open **Settings → Extensions → Copy Gallery to Images** (`/settings/gallery-copy`) to choose the fields: performers, tags, studio, date and photographer by default, and code and details if you turn them on. Tags and performers are added, never removed. Studio, date, photographer, code and details only fill empty fields, unless you turn on **Replace values the image already has**. Images marked organized are skipped unless you turn that off. An empty field on the gallery never clears the image's value.
+
+### Build on Linux
+
+Install the .NET 10 SDK and `zip`. From this repository root, run:
+
+```sh
+./gallery-copy/package.sh
+```
+
+Upload `gallery-copy/artifacts/GalleryCopy.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-copy/tests`.
