@@ -1,7 +1,7 @@
 {
   "id": "io.github.crookedduck.gallery-copy",
   "name": "Copy Gallery to Images",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Adds a Copy to images button to galleries (and to selected galleries) that puts the gallery's performers, tags, studio, date and photographer on every image in it.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/gallery-copy",
