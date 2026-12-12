@@ -110,3 +110,36 @@ Install the .NET 10 SDK and `zip`. From this repository root, run:
 ```
 
 Upload `gallery-copy/artifacts/GalleryCopy.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-copy/tests`.
+
+## Gallery Folders
+
+**Gallery Folders** moves each gallery's images into a folder named after the gallery, for example `IMAGE_ROOT/Sunset Studios/2021/Red Dress/`. Every file keeps its name. It runs only when you press it:
+
+- **On a gallery's page**, press **Move to folder** next to **Edit**.
+- **In the galleries list**, select galleries and press **Move to gallery folders** in the selection bar.
+- **Under Settings → Extensions → Gallery Folders** (`/settings/gallery-folders`), press **Save and preview** to see what would happen to every gallery, then **Move** to move the galleries listed.
+
+**The folder template** works like the Renamer extension's: `$token`s, optional groups `{ … }` that disappear when every token in them is empty, `/` between folder levels, and `$$` for a dollar sign. A level whose tokens are all empty is left out, so `$studio/{$year/}$gallery` gives `Red Dress` for a gallery with no studio or date. The tokens describe the gallery: `$gallery` (its title, or its folder or zip name when it has none), `$title`, `$folder` (its current folder or zip name), `$studio`, `$parentStudio`, `$performers`, `$performer` (the first one), `$tags`, `$date`, `$year`, `$month`, `$day`, `$code`, `$photographer` and `$id`. Performers and tags are sorted by name and joined with `, ` (both changeable), three at most by default. Characters that folder names can't hold are removed, and a `:` becomes ` - `. The settings page shows what the template gives for your recent galleries as you type.
+
+**Under** is where the template starts: by default the Cove library folder the files are in now, or one of your library folders.
+
+How it handles the awkward cases:
+
+- **Zip galleries** move as one zip, with the zip's name unchanged. Cove keeps reading the images inside it.
+- **An image in several galleries** moves with the gallery whose folder it is in, and stays put for the others. If it's in no gallery's folder, it stays where it is and the message says so.
+- **Name collisions.** A file is never renamed or overwritten. When the new folder already holds a file with the same name, or two files of the gallery have the same name, that file stays where it is and the message lists it.
+- **Two galleries with the same name** never share a folder: the second one is left alone with a hint to add `$id` or `$date` to the template.
+- **Gallery folders.** A gallery made from a folder is linked to its new folder, so Cove's scan doesn't make a second gallery for it. A gallery without a folder is linked too unless you turn that off. Files left behind (see above) can still become a gallery of their own if **Create galleries from folders** is on in Cove.
+- **Empty folders** that the move leaves behind are deleted, unless you turn that off. Folders with anything left in them, and library folders, are never deleted.
+
+**Dry run** is on when you install it: the gallery button then reads **Move to folder (dry run)** and the bulk action only reports what it would move. Turn it off to move. **Undo the last run** in the settings moves the files of the last run back and points the galleries back at their old folders. The last 20 runs are kept.
+
+### Build on Linux
+
+Install the .NET 10 SDK and `zip`. From this repository root, run:
+
+```sh
+./gallery-folders/package.sh
+```
+
+Upload `gallery-folders/artifacts/GalleryFolders.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-folders/tests`.

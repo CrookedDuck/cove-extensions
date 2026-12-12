@@ -1,0 +1,18 @@
+{
+  "id": "io.github.crookedduck.gallery-folders",
+  "name": "Gallery Folders",
+  "version": "0.1.0",
+  "description": "Moves each gallery's images, or its zip, into a folder named after the gallery, using a template such as $studio/$gallery. File names stay as they are. Dry run, preview and undo.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/gallery-folders",
+  "kind": "extension",
+  "categories": ["images", "tools"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "GalleryFolders.dll",
+  "jsBundle": "assets/gallery-folders.mjs",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": [], "scraperRuntime": [], "downloaderRuntime": [] }
+}
