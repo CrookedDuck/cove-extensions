@@ -129,7 +129,9 @@ function Preview({ saveFirst, busy, setBusy }) {
   };
 
   const movable = (rows || []).filter((r) => !r.problem && r.moves > 0);
-  const shown = (rows || []).filter((r) => !onlyMoves || !r.problem && r.moves > 0 || r.problem && !/not marked organized/.test(r.problem) || r.skippedCount);
+  const quiet = (r) => r.missing || /not marked organized/.test(r.problem || "");
+  const shown = (rows || []).filter((r) => !onlyMoves || !r.problem && r.moves > 0 || r.problem && !quiet(r) || r.skippedCount);
+  const hiddenMissing = onlyMoves ? (rows || []).filter((r) => r.missing).length : 0;
   const files = movable.reduce((sum, r) => sum + r.moves, 0);
 
   const apply = async () => {
@@ -157,6 +159,7 @@ function Preview({ saveFirst, busy, setBusy }) {
         `Move ${files} file${files === 1 ? "" : "s"} of ${movable.length} galler${movable.length === 1 ? "y" : "ies"}`) : null,
       rows ? h(Check, { label: "Hide galleries with nothing to move", checked: onlyMoves, onChange: setOnlyMoves }) : null),
     h("p", { key: "s", role: "status" }, status),
+    hiddenMissing ? h("p", { key: "hm", style: muted }, `${hiddenMissing} galler${hiddenMissing === 1 ? "y is" : "ies are"} hidden because a value the template needs is missing, such as a studio.`) : null,
     rows ? h("ul", { key: "l", style: { listStyle: "none", padding: 0, margin: 0 } },
       ...shown.map((row) => h(PreviewRow, { key: row.id, row })),
       shown.length === 0 ? h("li", { key: "none", style: muted }, rows.length ? "Every gallery on this page is already in place." : "There are no galleries.") : null) : null,
@@ -243,7 +246,7 @@ function GalleryFoldersPage() {
       h("input", { key: "t", className: INPUT, style: { ...mono, fontSize: "0.95em" }, value: options.template, disabled: busy,
         "aria-label": "Folder template", spellCheck: false, onChange: (e) => set("template")(e.target.value) }),
       h("small", { key: "h", style: muted }, "Use / between folders. Text in { } only appears when a token in it has a value, ",
-        "and a folder level whose tokens are all empty is left out. Write $$ for a dollar sign."),
+        "and a gallery missing any other token is skipped (see below). Write $$ for a dollar sign."),
       h(Samples, { key: "s", options }),
       h("details", { key: "d" }, h("summary", null, "Tokens"),
         h("table", { style: { marginTop: "6px", borderSpacing: "12px 2px" } }, h("tbody", null,
@@ -275,6 +278,9 @@ function GalleryFoldersPage() {
     h(Section, { title: "How" }, [
       h(Check, { key: "l", label: "Link galleries without a folder to their new folder", hint: "so a scan doesn't make a second gallery there",
         checked: options.linkGalleryFolder, disabled: busy, onChange: set("linkGalleryFolder") }),
+      h(Check, { key: "m", label: "Skip galleries missing a value the template needs",
+        hint: "e.g. no studio for $studio; tokens inside { } stay optional",
+        checked: options.skipMissingTokens, disabled: busy, onChange: set("skipMissingTokens") }),
       h(Check, { key: "r", label: "Delete folders the move leaves empty", hint: "only completely empty ones, never a library folder",
         checked: options.removeEmptyFolders, disabled: busy, onChange: set("removeEmptyFolders") }),
       h(Check, { key: "o", label: "Only move galleries marked organized",

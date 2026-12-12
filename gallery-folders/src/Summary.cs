@@ -45,7 +45,12 @@ public static class Summary
         var unorganized = plans.Count(p => p.SkippedUnorganized);
         if (unorganized > 0)
             text += $" Skipped {Count(unorganized, "gallery", "galleries")} not marked organized.";
-        var problems = plans.Where(p => p.Problem is not null && !p.SkippedUnorganized).ToList();
+        var lacking = plans.Where(p => p.MissingTokens).ToList();
+        if (lacking.Count > 0)
+            text += $" Skipped {Count(lacking.Count, "gallery", "galleries")} missing a value the template needs ("
+                + string.Join(", ", lacking.GroupBy(p => p.Problem).OrderByDescending(g => g.Count())
+                    .Select(g => $"{g.Count()} {(g.Count() == 1 ? "has" : "have")} no {g.Key!["it has no ".Length..]}")) + ").";
+        var problems = plans.Where(p => p.Problem is not null && !p.SkippedUnorganized && !p.MissingTokens).ToList();
         if (problems.Count > 0)
             text += $" Left {Count(problems.Count, "gallery", "galleries")} alone: "
                 + string.Join("; ", problems.Take(3).Select(p => $"{Name(p)} ({p.Problem})"))

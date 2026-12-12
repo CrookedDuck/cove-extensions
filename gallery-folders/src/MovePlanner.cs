@@ -33,6 +33,8 @@ public sealed record GalleryPlan(int GalleryId, string? Name)
     public List<SkippedFile> Skipped { get; init; } = [];
     public int AlreadyThere { get; init; }
     public bool SkippedUnorganized { get; init; }
+    /// <summary>Left alone because a token the template needs is empty for this gallery.</summary>
+    public bool MissingTokens { get; init; }
     /// <summary>Set by the mover: how many of the moves happened (or would, in a dry run).</summary>
     public int Moved { get; set; }
 }
@@ -49,6 +51,11 @@ public static class MovePlanner
             return plan with { SkippedUnorganized = true, Problem = "not marked organized" };
         if (FolderTemplate.Validate(options.Template) is { } error)
             return plan with { Problem = error };
+
+        if (options.SkipMissingTokens
+            && FolderTemplate.MissingTokens(options.Template, gallery.Values, options) is { Count: > 0 } missing)
+            return plan with { MissingTokens = true,
+                Problem = "it has no " + string.Join(" and no ", missing.Select(FolderTemplate.Describe).Distinct()) };
 
         var relative = FolderTemplate.RenderPath(options.Template, gallery.Values, options);
         if (relative.Length == 0)

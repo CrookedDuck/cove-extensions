@@ -50,6 +50,20 @@ public class SummaryTests
     }
 
     [Fact]
+    public void GalleriesMissingTokensAreCountedTogether()
+    {
+        GalleryPlan[] plans =
+        [
+            new(1, "A") { Moves = [Move(1)], Moved = 1 },
+            new(2, "B") { Problem = "it has no studio", MissingTokens = true },
+            new(3, "C") { Problem = "it has no studio", MissingTokens = true },
+            new(4, "D") { Problem = "it has no date", MissingTokens = true },
+        ];
+        Assert.Equal("Would move 1 file of 1 gallery. Skipped 3 galleries missing a value the template needs (2 have no studio, 1 has no date).",
+            Summary.Describe(plans, dryRun: true)[("Dry run, nothing was moved. ".Length)..]);
+    }
+
+    [Fact]
     public void JournalKeepsTheLastRuns()
     {
         var runs = Enumerable.Range(0, JournalStore.Keep + 5).Select(i => new RunJournal { Galleries = i }).ToList();

@@ -149,6 +149,42 @@ public static class FolderTemplate
         return levels;
     }
 
+    /// <summary>
+    /// The tokens written outside a { } group that come out empty for this gallery, by name and
+    /// without repeats. Tokens in groups are optional and never listed.
+    /// </summary>
+    public static IReadOnlyList<string> MissingTokens(string template, GalleryValues gallery, FolderOptions options)
+    {
+        var missing = new List<string>();
+        var inGroup = false;
+        for (var i = 0; i < template.Length; i++)
+        {
+            var c = template[i];
+            if (c == '{') inGroup = true;
+            else if (c == '}') inGroup = false;
+            else if (c == '$' && i + 1 < template.Length && template[i + 1] == '$') i++;
+            else if (c == '$' && MatchToken(template, i + 1) is { } name)
+            {
+                if (!inGroup && Clean(Value(name, gallery, options)).Length == 0 && !missing.Contains(name))
+                    missing.Add(name);
+                i += name.Length;
+            }
+        }
+        return missing;
+    }
+
+    /// <summary>What a gallery lacks when a token is empty, for messages: "studio", "date" and so on.</summary>
+    public static string Describe(string token) => token switch
+    {
+        "gallery" => "title or folder name",
+        "parentStudio" => "parent studio",
+        "performer" or "performers" => "performers",
+        "date" or "year" => "date",
+        "month" => "month in its date",
+        "day" => "day in its date",
+        _ => token,
+    };
+
     private enum PieceKind { Text, Token, Break }
 
     private readonly record struct Piece(PieceKind Kind, string Text);

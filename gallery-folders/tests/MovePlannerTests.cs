@@ -94,9 +94,38 @@ public class MovePlannerTests
     [Fact]
     public void GalleriesWithoutAFolderNameAreLeftAlone()
     {
-        var plan = Plan(Gallery("Set", new FileRef(10, 100, "/lib/images/a", "1.jpg")), new FolderOptions { Template = "$studio" });
+        var plan = Plan(Gallery("Set", new FileRef(10, 100, "/lib/images/a", "1.jpg")), new FolderOptions { Template = "$studio", SkipMissingTokens = false });
         Assert.Equal("the template gives no folder name for this gallery", plan.Problem);
         Assert.Empty(plan.Moves);
+    }
+
+    [Fact]
+    public void GalleriesMissingARequiredTokenAreSkipped()
+    {
+        var source = Gallery("Set", new FileRef(10, 100, "/lib/images/a", "1.jpg"));
+        var plan = Plan(source, new FolderOptions { Template = "$studio/$gallery" });
+        Assert.True(plan.MissingTokens);
+        Assert.Equal("it has no studio", plan.Problem);
+        Assert.Empty(plan.Moves);
+
+        var both = Plan(source, new FolderOptions { Template = "$studio/$year/$date $gallery" });
+        Assert.Equal("it has no studio and no date", both.Problem);
+    }
+
+    [Fact]
+    public void TokensInGroupsStayOptional()
+    {
+        var plan = Plan(Gallery("Set", new FileRef(10, 100, "/lib/images/a", "1.jpg")), new FolderOptions { Template = "{$studio/}$gallery" });
+        Assert.Null(plan.Problem);
+        Assert.Equal("/lib/images/Set", plan.TargetFolder);
+    }
+
+    [Fact]
+    public void MissingTokensCanBeAllowed()
+    {
+        var plan = Plan(Gallery("Set", new FileRef(10, 100, "/lib/images/a", "1.jpg")),
+            new FolderOptions { Template = "$studio/$gallery", SkipMissingTokens = false });
+        Assert.Equal("/lib/images/Set", plan.TargetFolder);
     }
 
     [Fact]
