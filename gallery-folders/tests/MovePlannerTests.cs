@@ -115,3 +115,46 @@ public class MovePlannerTests
     public void ContainingRootRespectsFolderBoundaries(string path, string? root)
         => Assert.Equal(root, PathText.ContainingRoot(path, Roots));
 }
+
+public class KeepFoldersTests
+{
+    private static readonly string[] Roots = ["/data/media/images"];
+
+    private static GalleryPlan Plan(int keep, string template, params FileRef[] files)
+        => MovePlanner.Plan(
+            new GallerySource(new GalleryValues(1, "Red Dress", "set", Studio: "Sunset Studios"), true, null, null, files),
+            new FolderOptions { KeepFolders = keep, Template = template }, Roots, _ => false);
+
+    [Fact]
+    public void KeepsThePerformerFolderAndStartsBelowIt()
+    {
+        var plan = Plan(1, "$studio/$gallery",
+            new FileRef(10, 100, "/data/media/images/Anna/2021/old set", "1.jpg"),
+            new FileRef(11, 101, "/data/media/images/Anna/2021/old set/more", "2.jpg"));
+        Assert.Equal("/data/media/images/Anna/Sunset Studios/Red Dress", plan.TargetFolder);
+        Assert.All(plan.Moves, m => Assert.Equal("/data/media/images/Anna/Sunset Studios/Red Dress", m.ToFolder));
+    }
+
+    [Fact]
+    public void EachPerformerFolderKeepsItsOwnFiles()
+    {
+        var plan = Plan(1, "$gallery",
+            new FileRef(10, 100, "/data/media/images/Anna/x", "1.jpg"),
+            new FileRef(11, 101, "/data/media/images/Bea/y", "2.jpg"));
+        Assert.Equal(["/data/media/images/Anna/Red Dress/1.jpg", "/data/media/images/Bea/Red Dress/2.jpg"], plan.Moves.Select(m => m.To));
+    }
+
+    [Fact]
+    public void FilesNotDeepEnoughStay()
+    {
+        var plan = Plan(2, "$gallery", new FileRef(10, 100, "/data/media/images/Anna", "1.jpg"));
+        Assert.Equal("it isn't 2 folders deep inside the library folder", Assert.Single(plan.Skipped).Reason);
+    }
+
+    [Fact]
+    public void FilesInThePerformerFolderItselfMoveBelowIt()
+    {
+        var plan = Plan(1, "$gallery", new FileRef(10, 100, "/data/media/images/Anna", "1.jpg"));
+        Assert.Equal("/data/media/images/Anna/Red Dress/1.jpg", Assert.Single(plan.Moves).To);
+    }
+}

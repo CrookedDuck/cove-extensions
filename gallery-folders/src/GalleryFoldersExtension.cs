@@ -70,8 +70,10 @@ public sealed class GalleryFoldersExtension : FullExtensionBase
         var under = PathText.Normalize(options.Under);
         if (under.Length > 0 && !LibraryRoots().Contains(under, PathText.Comparer))
             return $"{options.Under} is not one of Cove's library folders.";
-        if (options.PerformerLimit < 0 || options.TagLimit < 0)
-            return "The limits can't be negative.";
+        if (options.PerformerLimit < 0 || options.TagLimit < 0 || options.KeepFolders < 0)
+            return "The numbers can't be negative.";
+        if (options.KeepFolders > 10)
+            return "Keep at most 10 folders.";
         return null;
     }
 

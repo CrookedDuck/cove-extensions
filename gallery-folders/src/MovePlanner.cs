@@ -75,11 +75,25 @@ public static class MovePlanner
                 skipped.Add(new SkippedFile(file.FileId, path, $"the image is in {file.Galleries} galleries"));
                 continue;
             }
-            var root = under.Length > 0 ? under : PathText.ContainingRoot(from, libraryRoots);
+            var library = PathText.ContainingRoot(from, libraryRoots);
+            var root = under.Length > 0 ? under : library;
             if (root is null)
             {
                 skipped.Add(new SkippedFile(file.FileId, path, "it isn't inside one of Cove's library folders"));
                 continue;
+            }
+            if (options.KeepFolders > 0)
+            {
+                // Keep the first folders below the library folder, such as a performer folder, and start there.
+                var kept = library is null ? null : PathText.FirstFolders(from, library, options.KeepFolders);
+                if (kept is null)
+                {
+                    skipped.Add(new SkippedFile(file.FileId, path, library is null
+                        ? "it isn't inside one of Cove's library folders"
+                        : $"it isn't {options.KeepFolders} folder{(options.KeepFolders == 1 ? "" : "s")} deep inside the library folder"));
+                    continue;
+                }
+                root = PathText.Join(root, kept);
             }
             var to = PathText.Join(root, relative);
             firstTarget ??= to;
@@ -162,6 +176,18 @@ public static class PathText
         if (string.Equals(p, r, Comparison)) return true;
         var prefix = r.EndsWith('/') ? r : r + "/";
         return p.StartsWith(prefix, Comparison);
+    }
+
+    /// <summary>The first <paramref name="count"/> folder names of <paramref name="path"/> below
+    /// <paramref name="root"/>, joined with <c>/</c>, or null when it isn't that deep.</summary>
+    public static string? FirstFolders(string path, string root, int count)
+    {
+        var p = Normalize(path);
+        var r = Normalize(root);
+        if (!IsInside(p, r) || p.Length <= r.Length)
+            return null;
+        var parts = p[r.Length..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length < count ? null : string.Join("/", parts.Take(count));
     }
 
     /// <summary>The longest library folder that holds <paramref name="path"/>, or null.</summary>

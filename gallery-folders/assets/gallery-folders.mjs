@@ -252,6 +252,13 @@ function GalleryFoldersPage() {
         h("select", { className: INPUT, value: options.under, disabled: busy, onChange: (e) => set("under")(e.target.value) },
           h("option", { value: "" }, "The library folder the files are in now"),
           ...info.libraries.map((path) => h("option", { key: path, value: path }, path)))),
+      h("label", { key: "k", style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" } },
+        h("span", null, "Keep the first"),
+        h("input", { className: INPUT, style: { width: "5rem" }, type: "number", min: 0, max: 10, value: options.keepFolders ?? 0,
+          disabled: busy, "aria-label": "Folders to keep", onChange: number("keepFolders") }),
+        h("span", null, "folders below the library folder")),
+      h("small", { key: "kh", style: muted }, "The template starts below them. With 1, files in LIBRARY/Anna/old/set go to ",
+        "LIBRARY/Anna/ plus the template, so each performer folder keeps its own galleries. 0 starts at the library folder."),
     ]),
 
     h(Section, { title: "Performers and tags" }, [
