@@ -37,52 +37,84 @@ export function mergeUnknown(totals, page) {
   return [...next.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/**
- * Reads preview pages until `wanted` rows with changes are found or the library ends.
- * `post(path, body)` is the extension API call. Returns rows, totals and the cursor to continue from.
- */
-export async function collectPreview(post, kind, cursor, wanted, onProgress, signal) {
-  const result = { rows: [], scanned: 0, skippedNoScan: 0, skippedOrganized: 0, unchanged: 0, unknownPerformers: [], nextCursor: cursor };
-  let next = cursor;
-  do {
-    if (signal?.aborted) throw new DOMException("Preview cancelled", "AbortError");
-    const page = await post("/preview", { kind, cursor: next, limit: 200 });
-    result.rows.push(...page.rows);
-    result.scanned += page.scanned;
-    result.skippedNoScan += page.skippedNoScan;
-    result.skippedOrganized += page.skippedOrganized;
-    result.unchanged += page.unchanged;
-    result.unknownPerformers = mergeUnknown(result.unknownPerformers, page.unknownPerformers);
-    next = page.nextCursor ?? null;
-    onProgress?.(result);
-  } while (next != null && result.rows.length < wanted);
-  result.nextCursor = next;
-  return result;
+export const plural = (n, word, many) => `${n.toLocaleString("en-US")} ${n === 1 ? word : many || word + "s"}`;
+
+/** The preview's tabs, in order. "all" always shows; the rest only when they hold something. */
+export const TABS = [
+  ["all", "All"],
+  ["change", "Will change"],
+  ["unknown", "Unknown performer folder"],
+  ["skipped", "Skipped"],
+  ["unchanged", "Nothing to do"],
+];
+
+/** Which tabs a preview row belongs to. A row that changes can still sit in an unknown performer folder. */
+export function classify(row) {
+  return {
+    change: row.status === "change",
+    unknown: !!row.unknownPerformer,
+    skipped: row.status === "noscan" || row.status === "organized",
+    unchanged: row.status === "unchanged",
+  };
 }
 
-/** Applies the selected ids in chunks the server accepts. */
+/** Counts per tab, and how many items change each field. */
+export function totals(rows) {
+  const t = { all: rows.length, change: 0, unknown: 0, skipped: 0, unchanged: 0, noscan: 0, organized: 0, fields: {} };
+  for (const row of rows) {
+    const c = classify(row);
+    for (const key of ["change", "unknown", "skipped", "unchanged"]) if (c[key]) t[key]++;
+    if (row.status === "noscan") t.noscan++;
+    if (row.status === "organized") t.organized++;
+    for (const field of new Set((row.changes ?? []).map(change => change.field))) t.fields[field] = (t.fields[field] ?? 0) + 1;
+  }
+  return t;
+}
+
+/** The rows in a tab whose path, title or new values contain the filter text (case ignored). */
+export function filterRows(rows, tab, search) {
+  const needle = String(search ?? "").trim().toLowerCase();
+  return rows.filter(row => (tab === "all" || classify(row)[tab])
+    && (!needle || [row.path, row.title, String(row.id), ...(row.changes ?? []).map(change => change.to)]
+      .some(value => value && value.toLowerCase().includes(needle))));
+}
+
+/** "titles on 3, performers added on 2" for the preview's summary line. */
+export function fieldSummary(fields) {
+  return Object.keys(fieldLabels).filter(field => fields[field])
+    .map(field => `${field === "performer" ? "performers added" : fieldLabels[field].toLowerCase() + "s"} on ${fields[field].toLocaleString("en-US")}`)
+    .join(", ");
+}
+
+/**
+ * Reads every preview page from the start. `post(path, body)` is the extension API call.
+ * `onPage({ rows, total, done, unknownPerformers })` runs after each page. When `isLive()` turns
+ * false (a newer preview started, or Stop was pressed) it stops and returns null.
+ */
+export async function previewAll(post, kind, onPage, isLive = () => true) {
+  let rows = [], total = null, unknown = [], cursor = 0;
+  do {
+    const page = await post("/preview", { kind, cursor, limit: 200 });
+    if (!isLive()) return null;
+    if (page.total != null) total = page.total;
+    rows = rows.concat(page.items);
+    unknown = mergeUnknown(unknown, page.unknownPerformers);
+    cursor = page.nextCursor ?? null;
+    onPage?.({ rows, total, done: cursor == null, unknownPerformers: unknown });
+  } while (cursor != null);
+  return rows;
+}
+
+/** Applies the given ids in chunks the server accepts. `onProgress(updated, sent)` runs before and after each chunk. */
 export async function applySelected(post, kind, ids, onProgress) {
   let updated = 0;
   for (let index = 0; index < ids.length; index += 500) {
+    onProgress?.(updated, index);
     const result = await post("/apply", { kind, ids: ids.slice(index, index + 500) });
     updated += result.updated;
-    onProgress?.(updated);
   }
+  onProgress?.(updated, ids.length);
   return updated;
-}
-
-/** Applies every page of the library, from the start. */
-export async function applyAll(post, kind, onProgress, signal) {
-  let cursor = 0, updated = 0, scanned = 0;
-  while (cursor != null) {
-    if (signal?.aborted) throw new DOMException("Cancelled", "AbortError");
-    const result = await post("/apply-page", { kind, cursor, limit: 200 });
-    updated += result.updated;
-    scanned += result.scanned;
-    cursor = result.nextCursor ?? null;
-    onProgress?.({ updated, scanned });
-  }
-  return { updated, scanned };
 }
 
 /** "anna-maria", "AnnaMaria" or "zoe_unknown" → "Anna Maria", the name a new performer gets from its folder. */

@@ -200,6 +200,9 @@ public sealed class AnalyzerSettings
 
     /// <summary>Split dashed words in titles and capitalise them: dashed-name-string → Dashed Name String.</summary>
     public bool SplitDashes { get; init; }
+
+    /// <summary>Splits run-together lowercase names into words (mybigfatgreekwedding → My Big Fat Greek Wedding). Null when turned off.</summary>
+    public WordSplitter? Splitter { get; init; }
 }
 
 /// <summary>Where a rule applies.</summary>
@@ -523,6 +526,10 @@ public static class PathAnalyzer
     /// <summary>The built-in detection: finds a date, studios, performers and noise anywhere in the name.</summary>
     private static SegmentInfo Detect(string text, NameIndex performers, NameIndex studios, AnalyzerSettings settings)
     {
+        // Split run-together names first, so a performer or studio inside one is found like any other.
+        if (settings.Splitter is { } splitter)
+            text = splitter.SplitText(text);
+
         var removed = new List<(int Start, int End)>();
 
         var date = FindDate(text, out var dateSpan);
@@ -596,6 +603,8 @@ public static class PathAnalyzer
         var title = string.Empty;
         if (Group("title") is { } titleText)
         {
+            if (settings.Splitter is { } splitter)
+                titleText = splitter.SplitText(titleText);
             var removed = new List<(int Start, int End)>();
             foreach (var ignored in settings.IgnoredWords.Where(word => !string.IsNullOrWhiteSpace(word)))
             {

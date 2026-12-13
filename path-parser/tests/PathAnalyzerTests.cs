@@ -378,3 +378,40 @@ public class PathAnalyzerTests
         Assert.True(watch.ElapsedMilliseconds < 2000, $"took {watch.ElapsedMilliseconds} ms");
     }
 }
+
+public class RunTogetherNameTests
+{
+    private static readonly NamedEntity Susan = new(5, "Susan Rose", []);
+    private static readonly NamedEntity Anna = new(1, "Anna Maria", []);
+    private static readonly NameIndex Performers = new([Susan, Anna]);
+    private static readonly NameIndex Studios = new([new NamedEntity(10, "Sunset Studios", [])]);
+
+    private static PathProposal Gallery(string folder, bool split = true)
+    {
+        var settings = new AnalyzerSettings { Splitter = split ? new WordSplitter(["Susan Rose", "Anna Maria", "Sunset Studios"]) : null };
+        var context = PathAnalyzer.Locate(folder, isFile: false, ["performers"]);
+        Assert.NotNull(context);
+        return PathAnalyzer.Propose(context, ItemKind.Gallery, Performers, Studios, settings);
+    }
+
+    [Fact]
+    public void SplitsTheTitleAndFindsThePerformerInside()
+    {
+        var proposal = Gallery("/pics/performers/anna-maria/mybigfatgreekweddingsusanrose");
+        Assert.Equal("My Big Fat Greek Wedding", proposal.Title);
+        Assert.Equal(["Anna Maria", "Susan Rose"], proposal.Performers.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void FindsTheStudioAndDateToo()
+    {
+        var proposal = Gallery("/pics/performers/anna-maria/2021-05-03 sunsetstudiosbeachday");
+        Assert.Equal("Beach Day", proposal.Title);
+        Assert.Equal("Sunset Studios", proposal.Studio?.Name);
+        Assert.Equal("2021-05-03", proposal.Date?.ToString());
+    }
+
+    [Fact]
+    public void TurnedOffKeepsTheNameAsItIs()
+        => Assert.Equal("mybigfatgreekwedding", Gallery("/pics/performers/anna-maria/mybigfatgreekwedding", split: false).Title);
+}

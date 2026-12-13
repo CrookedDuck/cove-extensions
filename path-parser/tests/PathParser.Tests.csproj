@@ -8,6 +8,8 @@
   <ItemGroup>
     <!-- The analyzer has no Cove dependency, so the tests compile it directly. -->
     <Compile Include="../src/PathAnalyzer.cs" Link="PathAnalyzer.cs" />
+    <Compile Include="../src/WordSplitter.cs" Link="WordSplitter.cs" />
+    <EmbeddedResource Include="../data/words.txt.gz" LogicalName="PathParser.words.txt.gz" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

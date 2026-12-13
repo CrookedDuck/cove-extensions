@@ -219,8 +219,23 @@ public sealed class PathParserExtension : FullExtensionBase
                 if (!TryKind(body.Kind, principal, write: false, out var kind, out var refusal))
                     return refusal;
                 var options = await LoadOptionsAsync(ct);
-                var page = await new Planner(db, options).PlanPageAsync(kind, body.Cursor ?? 0, body.Limit ?? 200, ct);
-                return Results.Json(page, PathParserOptions.Json);
+                var planner = new Planner(db, options);
+                var cursor = body.Cursor ?? 0;
+                var page = await planner.PlanPageAsync(kind, cursor, body.Limit ?? 200, ct);
+                // The first page also says how many items the whole preview will read, for its progress bar.
+                int? total = cursor == 0 ? await planner.CountAsync(kind, ct) : null;
+                return Results.Json(new
+                {
+                    page.Kind,
+                    total,
+                    items = page.Items.Select(View),
+                    page.NextCursor,
+                    page.Scanned,
+                    page.SkippedNoScan,
+                    page.SkippedOrganized,
+                    page.Unchanged,
+                    page.UnknownPerformers,
+                }, PathParserOptions.Json);
             })
             .RequireCovePermission(PermissionMode.Any, Permissions.ImagesRead, Permissions.GalleriesRead)
             .WithName("PathParserPreview");
@@ -254,6 +269,18 @@ public sealed class PathParserExtension : FullExtensionBase
             .RequireCovePermission(PermissionMode.Any, Permissions.ImagesWrite, Permissions.GalleriesWrite)
             .WithName("PathParserApplyPage");
     }
+
+    /// <summary>One preview row: the item, its status, and each field before and after.</summary>
+    private static object View(ItemPlan plan) => new
+    {
+        id = plan.Id,
+        kind = plan.Kind,
+        path = plan.Path,
+        title = plan.CurrentTitle,
+        status = plan.Status,
+        unknownPerformer = plan.UnknownPerformer,
+        changes = plan.Changes,
+    };
 
     private static bool TryKind(string? value, ICurrentPrincipalAccessor principal, bool write, out ItemKind kind, out IResult refusal)
     {
