@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { performerName, applySelected, classify, describeChange, fieldSummary, filterRows, mergeUnknown, previewAll, shortPath, splitList, totals } from "../src/pathparser.js";
+import { performerName, applySelected, chosen, classify, describeChange, fieldSummary, filterRows, mergeUnknown, previewAll, shortPath, splitList, totals } from "../src/pathparser.js";
 
 test("splitList trims and drops empties", () => {
   assert.deepEqual(splitList(" performers, models ,,\nstars"), ["performers", "models", "stars"]);
@@ -79,4 +79,9 @@ test("performerName turns folder names into names", () => {
   assert.equal(performerName("zoe_de-la-cruz"), "Zoe De La Cruz");
   assert.equal(performerName("Bella"), "Bella");
   assert.equal(performerName("AnnaMaria"), "Anna Maria");
+});
+
+test("chosen leaves out unticked rows", () => {
+  assert.deepEqual(chosen(rows, new Set([2, 3])).map(row => row.id), [1, 4, 5]);
+  assert.equal(chosen(rows, new Set()).length, 5);
 });

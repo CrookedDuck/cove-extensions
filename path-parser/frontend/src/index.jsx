@@ -1,6 +1,6 @@
 import React from "@cove/runtime/react";
 import { extensionFetch } from "@cove/runtime/api";
-import { TABS, applySelected, classify, fieldLabels, fieldSummary, filterRows, performerName, plural, previewAll, shortPath, splitList, totals } from "./pathparser.js";
+import { TABS, applySelected, classify, chosen, fieldLabels, fieldSummary, filterRows, performerName, plural, previewAll, shortPath, splitList, totals } from "./pathparser.js";
 import "./style.css";
 
 const { useEffect, useRef, useState } = React;
@@ -230,11 +230,14 @@ const statusNote = (row, noScanFile) => ({
   unchanged: "Nothing to change",
 })[row.status];
 
-function PreviewRow({ row, roots, noScanFile }) {
+function PreviewRow({ row, roots, noScanFile, selected, onSelect, busy }) {
   const changes = row.status === "change";
-  return <li className={changes ? "" : "pp-quiet"}>
+  return <li className={changes ? (selected ? "" : "pp-off") : "pp-quiet"}>
     <div className="pp-item">
-      <a href={`/${row.kind}/${row.id}`} target="_blank" rel="noreferrer" title={row.path}>{shortPath(row.path, roots)}</a>
+      {changes ? <label className="pp-pick">
+        <input type="checkbox" checked={selected} disabled={busy} aria-label="Apply to this one" onChange={event => onSelect(event.target.checked)} />
+        <a href={`/${row.kind}/${row.id}`} target="_blank" rel="noreferrer" title={row.path}>{shortPath(row.path, roots)}</a>
+      </label> : <a href={`/${row.kind}/${row.id}`} target="_blank" rel="noreferrer" title={row.path}>{shortPath(row.path, roots)}</a>}
       {row.title && !changes && <small>{row.title}</small>}
       {row.unknownPerformer && <small className="pp-warn">Cove has no performer for the folder “{row.unknownPerformer}”</small>}
     </div>
@@ -261,6 +264,8 @@ function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [applying, setApplying] = useState(null); // { done, total }
+  // Rows unticked in the preview. Every row that changes starts ticked.
+  const [excluded, setExcluded] = useState(new Set());
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
 
@@ -273,6 +278,7 @@ function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
     setStatus("");
     setError("");
     setDrawAll(false);
+    setExcluded(new Set());
     try {
       if (!(await saveFirst())) return;
       setScan({ rows: [], total: null, done: false, unknownPerformers: [] });
@@ -298,7 +304,16 @@ function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
   const changing = rows.filter(row => classify(row).change);
   // Apply works on what is on screen: every changing item, or those the tab and filter leave.
   const narrowed = search.trim() !== "" || (tab !== "all" && tab !== "change");
-  const targets = narrowed ? filtered.filter(row => classify(row).change) : changing;
+  const shown = narrowed ? filtered.filter(row => classify(row).change) : changing;
+  const targets = chosen(shown, excluded);
+  const partial = narrowed || targets.length < changing.length;
+  const visibleChanging = filtered.filter(row => classify(row).change);
+  const visibleTicked = chosen(visibleChanging, excluded).length;
+  const tick = (ids, on) => setExcluded(current => {
+    const next = new Set(current);
+    for (const id of ids) if (on) next.delete(id); else next.add(id);
+    return next;
+  });
 
   async function apply() {
     const ids = targets.map(row => row.id);
@@ -320,7 +335,7 @@ function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
     }
   }
 
-  const switchKind = value => { generation.current++; setKind(value); setScan(null); setStatus(""); setError(""); setSearch(""); setBusy(false); };
+  const switchKind = value => { generation.current++; setKind(value); setScan(null); setStatus(""); setError(""); setSearch(""); setExcluded(new Set()); setBusy(false); };
   const enabled = kind === "image" ? options.images : options.galleries;
 
   return <>
@@ -335,7 +350,8 @@ function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
         <button type="button" disabled={busy || !enabled} onClick={run}>{scan ? "Preview again" : "Save and preview"}</button>
         {scan && !scan.done && !scan.stopped && <button type="button" onClick={stop}>Stop</button>}
         {scan && (scan.done || scan.stopped) && targets.length > 0 &&
-          <button type="button" className="pp-primary" disabled={busy} onClick={apply}>Apply to {count(targets.length)}{narrowed ? " shown" : ""}</button>}
+          <button type="button" className="pp-primary" disabled={busy} onClick={apply}>Apply to {count(targets.length)}{partial ? " selected" : ""}</button>}
+        {scan && (scan.done || scan.stopped) && shown.length > 0 && targets.length === 0 && <small>None selected.</small>}
       </div>
       {!enabled && <p className="pp-warn">{nouns[1][0].toUpperCase() + nouns[1].slice(1)} are turned off under What to fill in.</p>}
       {scan && !scan.done && !scan.stopped && <Progress done={rows.length} total={scan.total}
@@ -361,9 +377,19 @@ function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
       {rows.length > 0 && <input className="pp-filter" value={search} aria-label="Filter the preview"
         placeholder={`Filter ${count(filtered.length)} by folder, file or title`} onChange={event => { setSearch(event.target.value); setDrawAll(false); }} />}
       {rows.length > 0 && <div className="pp-table">
-        <div className="pp-head"><span>{kind === "image" ? "Image" : "Gallery"}</span><span>Now, then new</span></div>
+        <div className="pp-head">
+          {visibleChanging.length > 0 ? <label className="pp-pick">
+            <input type="checkbox" disabled={busy} aria-label="Select every row in this view that changes"
+              checked={visibleTicked === visibleChanging.length}
+              ref={box => { if (box) box.indeterminate = visibleTicked > 0 && visibleTicked < visibleChanging.length; }}
+              onChange={event => tick(visibleChanging.map(row => row.id), event.target.checked)} />
+            <span>{kind === "image" ? "Image" : "Gallery"} ({visibleTicked.toLocaleString("en-US")} of {visibleChanging.length.toLocaleString("en-US")} selected)</span>
+          </label> : <span>{kind === "image" ? "Image" : "Gallery"}</span>}
+          <span>Now, then new</span>
+        </div>
         <ul className="pp-rows">
-          {drawn.map(row => <PreviewRow key={row.id} row={row} roots={options.performerRoots} noScanFile={options.noScanFile} />)}
+          {drawn.map(row => <PreviewRow key={row.id} row={row} roots={options.performerRoots} noScanFile={options.noScanFile}
+            selected={!excluded.has(row.id)} onSelect={on => tick([row.id], on)} busy={busy} />)}
           {filtered.length === 0 && <li className="pp-quiet">{search.trim() ? `No ${nouns[0]} matches that filter.` : `No ${nouns[1]} in this view.`}</li>}
         </ul>
         <div className="pp-foot">

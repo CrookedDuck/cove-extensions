@@ -86,6 +86,11 @@ export function fieldSummary(fields) {
     .join(", ");
 }
 
+/** The rows still ticked: those whose id is not in `excluded` (a Set of unticked ids). */
+export function chosen(rows, excluded) {
+  return rows.filter(row => !excluded.has(row.id));
+}
+
 /**
  * Reads every preview page from the start. `post(path, body)` is the extension API call.
  * `onPage({ rows, total, done, unknownPerformers })` runs after each page. When `isLive()` turns
