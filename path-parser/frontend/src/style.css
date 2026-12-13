@@ -62,3 +62,7 @@
 .pp-test th, .pp-test td { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 .pp-test th { opacity: .7; font-weight: normal; }
 .pp-builtin { padding: .35rem .65rem; border: 1px dashed color-mix(in srgb, currentColor 35%, transparent); border-radius: .4rem; font-family: inherit; opacity: .85; }
+.pp-pick { display: inline-flex; gap: .5rem; align-items: flex-start; min-width: 0; }
+.pp-pick input { margin-top: .2rem; flex: none; }
+.pp-head .pp-pick input { margin-top: 0; }
+.pp-rows > li.pp-off .pp-fields { opacity: .45; }
