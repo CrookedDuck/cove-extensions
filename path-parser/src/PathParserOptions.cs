@@ -58,6 +58,9 @@ public sealed class PathParserOptions
     /// <summary>dashed-name-string → Dashed Name String in titles.</summary>
     public bool SplitDashes { get; set; }
 
+    /// <summary>mybigfatgreekwedding → My Big Fat Greek Wedding in titles, and the names inside found.</summary>
+    public bool SplitJoined { get; set; } = true;
+
     /// <summary>The first rule that does not compile, as a message naming it, or null.</summary>
     public string? RuleError()
     {
@@ -101,8 +104,10 @@ public sealed class PathParserOptions
         return this;
     }
 
-    public AnalyzerSettings ToAnalyzerSettings() => new()
+    /// <param name="splitter">Knows Cove's names; the bundled word list alone when null.</param>
+    public AnalyzerSettings ToAnalyzerSettings(WordSplitter? splitter = null) => new()
     {
+        Splitter = SplitJoined ? splitter ?? WordSplitter.Default : null,
         PerformerRoots = PerformerRoots,
         IgnoredWords = IgnoredWords,
         ImageTitles = ImageTitles,

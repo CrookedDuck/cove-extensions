@@ -1,9 +1,11 @@
 import React from "@cove/runtime/react";
 import { extensionFetch } from "@cove/runtime/api";
-import { applyAll, applySelected, collectPreview, describeChange, mergeUnknown, performerName, shortPath, splitList } from "./pathparser.js";
+import { TABS, applySelected, classify, fieldLabels, fieldSummary, filterRows, performerName, plural, previewAll, shortPath, splitList, totals } from "./pathparser.js";
 import "./style.css";
 
 const { useEffect, useRef, useState } = React;
+// Rows drawn at once; the tabs and the filter narrow the rest.
+const DRAWN = 300;
 const base = "/api/extensions/io.github.crookedduck.path-parser";
 
 async function call(path, method = "GET", data, signal) {
@@ -31,7 +33,7 @@ function Check({ label, hint, checked, onChange, disabled }) {
 
 const scopes = [["both", "Folders and file names"], ["folders", "Folders"], ["files", "File names"]];
 
-function RulesEditor({ rules, setRules, splitCase, setSplitCase, splitDashes, setSplitDashes, busy }) {
+function RulesEditor({ rules, setRules, splitCase, setSplitCase, splitDashes, setSplitDashes, splitJoined, setSplitJoined, busy }) {
   const update = (index, patch) => setRules(rules.map((rule, at) => at === index ? { ...rule, ...patch } : rule));
   const move = (index, by) => {
     const next = [...rules];
@@ -72,8 +74,9 @@ function RulesEditor({ rules, setRules, splitCase, setSplitCase, splitDashes, se
     <div className="pp-checks">
       <Check label="Split words at capital letters" hint="PascalCase → Pascal Case, camelCase → camel Case" checked={splitCase} disabled={busy} onChange={setSplitCase} />
       <Check label="Split dashed words and capitalise them" hint="dashed-name-string → Dashed Name String" checked={splitDashes} disabled={busy} onChange={setSplitDashes} />
+      <Check label="Split run-together words" hint="mybigfatgreekweddingsusanrose → My Big Fat Greek Wedding, and finds Susan Rose" checked={splitJoined} disabled={busy} onChange={setSplitJoined} />
     </div>
-    <p><small>Names are always matched to Cove's performers and studios without spaces, case or dashes, so “AnnaMaria”, “anna-maria” and “Anna Maria” all find Anna Maria. The two options above change how titles are written.</small></p>
+    <p><small>Names are always matched to Cove's performers and studios without spaces, case or dashes, so “AnnaMaria”, “anna-maria” and “Anna Maria” all find Anna Maria. Run-together words are only split into common English words and names Cove knows (performers, studios and tags), so other words stay as they are.</small></p>
   </>;
 }
 
@@ -128,22 +131,15 @@ function TestBox({ draft, rules, busy }) {
   </>;
 }
 
-function Settings({ options, setOptions, busy, onSaved }) {
-  const [roots, setRoots] = useState(options.performerRoots.join(", "));
-  const [ignored, setIgnored] = useState(options.ignoredWords.join(", "));
+function Settings({ options, setOptions, roots, setRoots, ignored, setIgnored, draft, save, busy }) {
   const [state, setState] = useState("");
   const set = (key, value) => setOptions({ ...options, [key]: value });
-  const draft = () => ({ ...options, performerRoots: splitList(roots), ignoredWords: splitList(ignored) });
 
-  async function save() {
+  async function saveNow() {
     setState("Saving…");
     try {
-      const saved = await call("/options", "PUT", draft());
-      setOptions(saved);
-      setRoots(saved.performerRoots.join(", "));
-      setIgnored(saved.ignoredWords.join(", "));
+      await save();
       setState("Saved.");
-      onSaved?.();
     } catch (failure) {
       setState(failure.message);
     }
@@ -160,7 +156,8 @@ function Settings({ options, setOptions, busy, onSaved }) {
     </div>
     <RulesEditor rules={options.rules} setRules={rules => set("rules", rules)}
       splitCase={options.splitCase} setSplitCase={value => set("splitCase", value)}
-      splitDashes={options.splitDashes} setSplitDashes={value => set("splitDashes", value)} busy={busy} />
+      splitDashes={options.splitDashes} setSplitDashes={value => set("splitDashes", value)}
+      splitJoined={options.splitJoined} setSplitJoined={value => set("splitJoined", value)} busy={busy} />
     <TestBox draft={draft} rules={options.rules} busy={busy} />
     <h3>What to fill in</h3>
     <div className="pp-checks">
@@ -176,7 +173,7 @@ function Settings({ options, setOptions, busy, onSaved }) {
       <Check label="Fill in new items after each scan" checked={options.autoOnScan} disabled={busy} onChange={value => set("autoOnScan", value)} />
     </div>
     <div className="pp-tools">
-      <button type="button" disabled={busy} onClick={save}>Save settings</button>
+      <button type="button" disabled={busy} onClick={saveNow}>Save settings</button>
       {state && <span role="status">{state}</span>}
     </div>
   </section>;
@@ -214,137 +211,211 @@ function UnknownPerformers({ entries, busy, onCreated }) {
   </section>;
 }
 
-export function PathParserPage() {
-  const [options, setOptions] = useState(null);
-  const [kind, setKind] = useState("gallery");
-  const [preview, setPreview] = useState(null);
-  const [selected, setSelected] = useState(new Set());
-  const [busy, setBusy] = useState("");
+// One field before and after, the old value crossed out above the new one, like the Renamer's preview.
+function FieldChange({ change }) {
+  if (change.field === "performer")
+    return <div className="pp-change"><span className="pp-label">Performer</span><span className="pp-new">+ {change.to}</span></div>;
+  return <div className="pp-change">
+    <span className="pp-label">{fieldLabels[change.field] ?? change.field}</span>
+    <span className="pp-values">
+      {change.from && <span className="pp-old">{change.from}</span>}
+      <span className="pp-new">{change.to}</span>
+    </span>
+  </div>;
+}
+
+const statusNote = (row, noScanFile) => ({
+  noscan: `Skipped: a ${noScanFile || ".noscan"} file is in this folder or above it`,
+  organized: "Skipped: marked organized",
+  unchanged: "Nothing to change",
+})[row.status];
+
+function PreviewRow({ row, roots, noScanFile }) {
+  const changes = row.status === "change";
+  return <li className={changes ? "" : "pp-quiet"}>
+    <div className="pp-item">
+      <a href={`/${row.kind}/${row.id}`} target="_blank" rel="noreferrer" title={row.path}>{shortPath(row.path, roots)}</a>
+      {row.title && !changes && <small>{row.title}</small>}
+      {row.unknownPerformer && <small className="pp-warn">Cove has no performer for the folder “{row.unknownPerformer}”</small>}
+    </div>
+    <div className="pp-fields">
+      {changes ? row.changes.map((change, index) => <FieldChange key={index} change={change} />)
+        : <small>{statusNote(row, noScanFile)}</small>}
+    </div>
+  </li>;
+}
+
+function Progress({ done, total, text }) {
+  const percent = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  return <div className="pp-progress">
+    <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><div className="bg-accent" style={{ width: `${percent}%` }} /></div>
+    <small>{text}</small>
+  </div>;
+}
+
+function Preview({ options, kind, setKind, saveFirst, busy, setBusy }) {
+  const [scan, setScan] = useState(null); // { rows, total, done, stopped, unknownPerformers }
+  const [tab, setTab] = useState("change");
+  const [search, setSearch] = useState("");
+  const [drawAll, setDrawAll] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const active = useRef(null);
+  const [applying, setApplying] = useState(null); // { done, total }
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
 
-  useEffect(() => {
-    call("/options").then(setOptions, failure => setError(failure.message));
-  }, []);
+  const nouns = kind === "image" ? ["image", "images"] : ["gallery", "galleries"];
+  const count = n => plural(n, ...nouns);
 
-  async function runPreview(more) {
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy("preview");
+  async function run() {
+    const mine = ++generation.current;
+    setBusy(true);
+    setStatus("");
     setError("");
-    const start = more ? preview.nextCursor : 0;
-    const previous = more ? preview : null;
-    if (!more) { setPreview(null); setSelected(new Set()); }
+    setDrawAll(false);
     try {
-      const page = await collectPreview(post, kind, start, 200,
-        progress => setStatus(`Read ${(previous?.scanned ?? 0) + progress.scanned} items, ${(previous?.rows.length ?? 0) + progress.rows.length} would change…`),
-        controller.signal);
-      const merged = previous ? {
-        ...page,
-        rows: [...previous.rows, ...page.rows],
-        scanned: previous.scanned + page.scanned,
-        skippedNoScan: previous.skippedNoScan + page.skippedNoScan,
-        skippedOrganized: previous.skippedOrganized + page.skippedOrganized,
-        unchanged: previous.unchanged + page.unchanged,
-        unknownPerformers: mergeUnknown(previous.unknownPerformers, page.unknownPerformers),
-      } : page;
-      setPreview(merged);
-      setSelected(new Set(merged.rows.map(row => row.id)));
-      setStatus(`Read ${merged.scanned} ${kind === "image" ? "images" : "galleries"}${merged.nextCursor != null ? " so far" : ""}. ` +
-        `${merged.rows.length} would change, ${merged.unchanged} already match, ` +
-        `${merged.skippedNoScan} skipped for ${options.noScanFile || ".noscan"}, ${merged.skippedOrganized} skipped as organized.`);
+      if (!(await saveFirst())) return;
+      setScan({ rows: [], total: null, done: false, unknownPerformers: [] });
+      const rows = await previewAll(post, kind, state => setScan(state), () => generation.current === mine);
+      if (rows) setTab(rows.some(row => row.status === "change") ? "change" : "all");
     } catch (failure) {
-      setStatus(controller.signal.aborted ? "Preview cancelled." : "");
-      if (!controller.signal.aborted) setError(failure.message);
+      if (generation.current === mine) setError(failure.message);
     } finally {
-      active.current = null;
-      setBusy("");
+      if (generation.current === mine) setBusy(false);
     }
   }
 
-  async function applyChosen() {
-    const ids = [...selected];
+  function stop() {
+    generation.current++;
+    setBusy(false);
+    setScan(current => current && { ...current, stopped: true });
+  }
+
+  const rows = scan?.rows ?? [];
+  const t = totals(rows);
+  const filtered = filterRows(rows, tab, search);
+  const drawn = drawAll ? filtered : filtered.slice(0, DRAWN);
+  const changing = rows.filter(row => classify(row).change);
+  // Apply works on what is on screen: every changing item, or those the tab and filter leave.
+  const narrowed = search.trim() !== "" || (tab !== "all" && tab !== "change");
+  const targets = narrowed ? filtered.filter(row => classify(row).change) : changing;
+
+  async function apply() {
+    const ids = targets.map(row => row.id);
     if (!ids.length) return;
-    setBusy("apply");
+    if (!window.confirm(`Fill in ${count(ids.length)} from their folders? ${options.overwrite ? "Values already set WILL be replaced." : "Only empty fields are filled."} Performers are added, never removed.`)) return;
+    setBusy(true);
     setError("");
+    setStatus("");
     try {
-      const updated = await applySelected(post, kind, ids, count => setStatus(`Updated ${count} of ${ids.length}…`));
-      setStatus(`Updated ${updated} ${kind === "image" ? "images" : "galleries"}.`);
-      setPreview(null);
-      setSelected(new Set());
+      const updated = await applySelected(post, kind, ids, (done, sent) => setApplying({ done: sent, total: ids.length }));
+      setStatus(`Updated ${count(updated)}.`);
+      setScan(null);
     } catch (failure) {
       setError(failure.message);
+      setScan(null);
     } finally {
-      setBusy("");
+      setApplying(null);
+      setBusy(false);
     }
   }
 
-  async function applyEverything() {
-    const noun = kind === "image" ? "images" : "galleries";
-    if (!window.confirm(`Fill in every ${kind === "image" ? "image" : "gallery"} below a performers folder with what its path says?\n\n` +
-      `This uses the saved settings. ${options.overwrite ? "Values already set WILL be replaced." : "Only empty fields are filled."}`)) return;
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy("apply-all");
-    setError("");
+  const switchKind = value => { generation.current++; setKind(value); setScan(null); setStatus(""); setError(""); setSearch(""); setBusy(false); };
+  const enabled = kind === "image" ? options.images : options.galleries;
+
+  return <>
+    <section className="pp-card">
+      <h3>Preview and apply</h3>
+      <p>Reads every {nouns[0]} below a performers folder with the saved settings and shows what would change. Nothing changes until you press Apply.</p>
+      <div className="pp-tools">
+        <div className="pp-tabs" role="group" aria-label="What to preview">
+          {[["gallery", "Galleries"], ["image", "Images"]].map(([value, text]) =>
+            <button key={value} type="button" aria-pressed={kind === value} disabled={busy && !scan} onClick={() => switchKind(value)}>{text}</button>)}
+        </div>
+        <button type="button" disabled={busy || !enabled} onClick={run}>{scan ? "Preview again" : "Save and preview"}</button>
+        {scan && !scan.done && !scan.stopped && <button type="button" onClick={stop}>Stop</button>}
+        {scan && (scan.done || scan.stopped) && targets.length > 0 &&
+          <button type="button" className="pp-primary" disabled={busy} onClick={apply}>Apply to {count(targets.length)}{narrowed ? " shown" : ""}</button>}
+      </div>
+      {!enabled && <p className="pp-warn">{nouns[1][0].toUpperCase() + nouns[1].slice(1)} are turned off under What to fill in.</p>}
+      {scan && !scan.done && !scan.stopped && <Progress done={rows.length} total={scan.total}
+        text={scan.total == null ? `Counting ${nouns[1]}…` : `Checked ${rows.length.toLocaleString("en-US")} of ${count(scan.total)}…`} />}
+      {applying && <Progress done={applying.done} total={applying.total} text={`Applying… ${applying.done.toLocaleString("en-US")} of ${count(applying.total)} sent`} />}
+      {status && <p role="status">{status}</p>}
+      {error && <p role="alert">{error}</p>}
+      {scan && scan.total != null && <p role="status">
+        <b>Matched {count(scan.total)}</b> below {options.performerRoots[0] ?? "performers"}/PERFORMER/
+        {scan.stopped && !scan.done ? `. Stopped after ${rows.length.toLocaleString("en-US")}; the counts below cover those. ` : ". "}
+        {rows.length > 0 && <>
+          {t.change ? `${count(t.change)} will change (${fieldSummary(t.fields)}). ` : "Nothing will change. "}
+          {t.unchanged ? `${t.unchanged.toLocaleString("en-US")} already ${t.unchanged === 1 ? "matches" : "match"}. ` : ""}
+          {t.noscan ? `${t.noscan.toLocaleString("en-US")} skipped for ${options.noScanFile || ".noscan"}. ` : ""}
+          {t.organized ? `${t.organized.toLocaleString("en-US")} skipped as organized. ` : ""}
+          {t.unknown ? `${t.unknown.toLocaleString("en-US")} ${t.unknown === 1 ? "sits" : "sit"} in a performer folder Cove does not know.` : ""}
+        </>}
+      </p>}
+      {rows.length > 0 && <div className="pp-tabs">
+        {TABS.filter(([key]) => key === "all" || t[key] > 0).map(([key, text]) =>
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setDrawAll(false); }}>{text} ({t[key].toLocaleString("en-US")})</button>)}
+      </div>}
+      {rows.length > 0 && <input className="pp-filter" value={search} aria-label="Filter the preview"
+        placeholder={`Filter ${count(filtered.length)} by folder, file or title`} onChange={event => { setSearch(event.target.value); setDrawAll(false); }} />}
+      {rows.length > 0 && <div className="pp-table">
+        <div className="pp-head"><span>{kind === "image" ? "Image" : "Gallery"}</span><span>Now, then new</span></div>
+        <ul className="pp-rows">
+          {drawn.map(row => <PreviewRow key={row.id} row={row} roots={options.performerRoots} noScanFile={options.noScanFile} />)}
+          {filtered.length === 0 && <li className="pp-quiet">{search.trim() ? `No ${nouns[0]} matches that filter.` : `No ${nouns[1]} in this view.`}</li>}
+        </ul>
+        <div className="pp-foot">
+          <span>Showing {drawn.length.toLocaleString("en-US")} of {count(filtered.length)}{scan.done ? "" : " so far"}</span>
+          {filtered.length > drawn.length && <button type="button" onClick={() => setDrawAll(true)}>Show all {filtered.length.toLocaleString("en-US")}</button>}
+        </div>
+      </div>}
+      {scan?.done && scan.total === 0 && <p>No {nouns[0]} sits below a performers folder. Check Performer folders above.</p>}
+    </section>
+    {scan && <UnknownPerformers entries={scan.unknownPerformers} busy={busy} />}
+  </>;
+}
+
+export function PathParserPage() {
+  const [options, setOptions] = useState(null);
+  const [roots, setRoots] = useState("");
+  const [ignored, setIgnored] = useState("");
+  const [kind, setKind] = useState("gallery");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = saved => {
+    setOptions(saved);
+    setRoots(saved.performerRoots.join(", "));
+    setIgnored(saved.ignoredWords.join(", "));
+  };
+
+  useEffect(() => {
+    call("/options").then(load, failure => setError(failure.message));
+  }, []);
+
+  const draft = () => ({ ...options, performerRoots: splitList(roots), ignoredWords: splitList(ignored) });
+  const save = async () => load(await call("/options", "PUT", draft()));
+  // The preview reads the saved settings, so it saves what is on screen first.
+  const saveFirst = async () => {
     try {
-      const result = await applyAll(post, kind, progress => setStatus(`Read ${progress.scanned} ${noun}, updated ${progress.updated}…`), controller.signal);
-      setStatus(`Done. Read ${result.scanned} ${noun} and updated ${result.updated}.`);
-      setPreview(null);
+      await save();
+      setError("");
+      return true;
     } catch (failure) {
-      setStatus(controller.signal.aborted ? "Stopped. Items updated so far keep their changes." : "");
-      if (!controller.signal.aborted) setError(failure.message);
-    } finally {
-      active.current = null;
-      setBusy("");
+      setError(`The settings could not be saved: ${failure.message}`);
+      return false;
     }
-  }
+  };
 
   if (!options) return <section className="pp-page">{error ? <p role="alert">{error}</p> : <p>Loading…</p>}</section>;
 
-  const rows = preview?.rows ?? [];
-  const toggle = (id, on) => {
-    const next = new Set(selected);
-    if (on) next.add(id); else next.delete(id);
-    setSelected(next);
-  };
-
   return <section className="pp-page">
-    <Settings options={options} setOptions={setOptions} busy={!!busy} onSaved={() => setPreview(null)} />
-
-    <section className="pp-card">
-      <h3>Preview and apply</h3>
-      <p>The preview uses the saved settings. Nothing changes until you apply.</p>
-      <div className="pp-tools">
-        <label>Show <select value={kind} disabled={!!busy} onChange={event => { setKind(event.target.value); setPreview(null); setStatus(""); }}>
-          <option value="gallery">Galleries</option>
-          <option value="image">Images</option>
-        </select></label>
-        <button type="button" disabled={!!busy} onClick={() => runPreview(false)}>Preview</button>
-        <button type="button" disabled={!!busy} onClick={applyEverything}>Apply to all {kind === "image" ? "images" : "galleries"}</button>
-        {active.current && <button type="button" onClick={() => active.current?.abort()}>Stop</button>}
-      </div>
-      {status && <p role="status">{status}</p>}
-      {error && <p role="alert">{error}</p>}
-      {rows.length > 0 && <>
-        <div className="pp-tools">
-          <label className="pp-check"><input type="checkbox" disabled={!!busy} checked={selected.size === rows.length}
-            onChange={event => setSelected(new Set(event.target.checked ? rows.map(row => row.id) : []))} /> Select all {rows.length}</label>
-          <button type="button" disabled={!!busy || !selected.size} onClick={applyChosen}>Apply to {selected.size} selected</button>
-          {preview.nextCursor != null && <button type="button" disabled={!!busy} onClick={() => runPreview(true)}>Preview more</button>}
-        </div>
-        <ul className="pp-rows">{rows.map(row => <li key={row.id}>
-          <label className="pp-check">
-            <input type="checkbox" disabled={!!busy} checked={selected.has(row.id)} onChange={event => toggle(row.id, event.target.checked)} />
-            <span><a href={`/${row.kind}/${row.id}`} target="_blank" rel="noreferrer">{shortPath(row.path, options.performerRoots)}</a></span>
-          </label>
-          <ul>{row.changes.map((change, index) => <li key={index}>{describeChange(change)}</li>)}</ul>
-        </li>)}</ul>
-      </>}
-    </section>
-
-    {preview && <UnknownPerformers entries={preview.unknownPerformers} busy={!!busy} onCreated={() => {}} />}
+    <Settings options={options} setOptions={setOptions} roots={roots} setRoots={setRoots} ignored={ignored} setIgnored={setIgnored}
+      draft={draft} save={save} busy={busy} />
+    {error && <p role="alert">{error}</p>}
+    <Preview options={options} kind={kind} setKind={setKind} saveFirst={saveFirst} busy={busy} setBusy={setBusy} />
   </section>;
 }
 

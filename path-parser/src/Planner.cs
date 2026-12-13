@@ -18,7 +18,14 @@ public sealed record ItemPlan(
     string? Date,
     int? DatePrecision,
     int? StudioId,
-    IReadOnlyList<int> AddPerformerIds);
+    IReadOnlyList<int> AddPerformerIds)
+{
+    /// <summary>"change", "unchanged", "noscan" or "organized", for the preview's tabs.</summary>
+    public string Status { get; init; } = "change";
+
+    /// <summary>The performer folder, when Cove has no performer of that name.</summary>
+    public string? UnknownPerformer { get; init; }
+}
 
 public sealed record UnknownPerformer(string Name, int Count);
 
@@ -35,9 +42,12 @@ public sealed record TestResult(
     IReadOnlyList<string> Performers,
     IReadOnlyList<TestSegment> Segments);
 
+/// <param name="Rows">The items that change, which Apply writes.</param>
+/// <param name="Items">Every item read, changing or not, for the preview.</param>
 public sealed record PlanPage(
     string Kind,
     IReadOnlyList<ItemPlan> Rows,
+    IReadOnlyList<ItemPlan> Items,
     int? NextCursor,
     int Scanned,
     int SkippedNoScan,
@@ -55,7 +65,7 @@ public sealed class Planner
 
     private readonly DbContext _db;
     private readonly PathParserOptions _options;
-    private readonly AnalyzerSettings _settings;
+    private AnalyzerSettings _settings;
     private readonly NoScanFolders _noScan;
     private NameIndex? _performers;
     private NameIndex? _studios;
@@ -94,6 +104,7 @@ public sealed class Planner
     {
         await LoadNamesAsync(ct);
         var rows = new List<ItemPlan>();
+        var items = new List<ItemPlan>();
         var unknown = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         int noScan = 0, organized = 0, unchanged = 0, scanned = 0;
 
@@ -108,11 +119,13 @@ public sealed class Planner
             if (_noScan.Blocks(folder, context.RootPath))
             {
                 noScan++;
+                items.Add(Skipped(kind, item, "noscan"));
                 continue;
             }
             if (_options.SkipOrganized && item.Organized)
             {
                 organized++;
+                items.Add(Skipped(kind, item, "organized"));
                 continue;
             }
 
@@ -120,16 +133,23 @@ public sealed class Planner
             if (proposal.UnknownPerformerFolder is { } name)
                 unknown[name] = unknown.GetValueOrDefault(name) + 1;
 
-            var plan = Diff(kind, item, proposal);
+            var plan = Diff(kind, item, proposal) with { UnknownPerformer = proposal.UnknownPerformerFolder };
             if (plan.Changes.Count == 0)
+            {
                 unchanged++;
+                plan = plan with { Status = "unchanged" };
+            }
             else
+            {
                 rows.Add(plan);
+            }
+            items.Add(plan);
         }
 
         return new PlanPage(
             KindName(kind),
             rows,
+            items,
             null,
             scanned,
             noScan,
@@ -216,6 +236,32 @@ public sealed class Planner
 
         await _db.SaveChangesAsync(ct);
         return changed;
+    }
+
+    private static ItemPlan Skipped(ItemKind kind, LoadedItem item, string status)
+        => new(KindName(kind), item.Id, item.Path, item.Title, [], null, null, null, null, []) { Status = status };
+
+    /// <summary>How many items sit below a performers folder: what a full preview reads.</summary>
+    public async Task<int> CountAsync(ItemKind kind, CancellationToken ct)
+    {
+        if (kind == ItemKind.Image)
+            return await _db.Set<ImageFile>().AsNoTracking()
+                .Where(file => file.ImageId != null)
+                .Where(PathContainsAny<ImageFile>(file => file.Path))
+                .Select(file => file.ImageId!.Value)
+                .Distinct()
+                .CountAsync(ct);
+        var folders = await _db.Set<Gallery>().AsNoTracking()
+            .Where(gallery => gallery.Folder != null)
+            .Where(PathContainsAny<Gallery>(gallery => gallery.Folder!.Path))
+            .CountAsync(ct);
+        var zips = await _db.Set<GalleryFile>().AsNoTracking()
+            .Where(file => file.GalleryId != null && file.Gallery!.Folder == null)
+            .Where(PathContainsAny<GalleryFile>(file => file.Path))
+            .Select(file => file.GalleryId!.Value)
+            .Distinct()
+            .CountAsync(ct);
+        return folders + zips;
     }
 
     private static DateOnly ParseDate(ItemPlan plan)
@@ -406,6 +452,19 @@ public sealed class Planner
         _performers = new NameIndex(performers.Select(p => new NamedEntity(p.Id, p.Name, p.Aliases)));
         _studios = new NameIndex(studios.Select(s => new NamedEntity(s.Id, s.Name, s.Aliases)));
         _studioNames = studios.ToDictionary(s => s.Id, s => s.Name);
+
+        if (_options.SplitJoined)
+        {
+            // Names Cove knows count as words when a run-together name is split, so
+            // "weddingsusanrose" keeps "Susan Rose" together and finds the performer.
+            var tags = await _db.Set<Tag>().AsNoTracking()
+                .Select(tag => new { tag.Name, Aliases = tag.Aliases.Select(alias => alias.Alias).ToList() })
+                .ToListAsync(ct);
+            var names = performers.SelectMany(p => p.Aliases.Prepend(p.Name))
+                .Concat(studios.SelectMany(s => s.Aliases.Prepend(s.Name)))
+                .Concat(tags.SelectMany(t => t.Aliases.Prepend(t.Name)));
+            _settings = _options.ToAnalyzerSettings(new WordSplitter(names));
+        }
     }
 
     private static string ParentOf(string path)

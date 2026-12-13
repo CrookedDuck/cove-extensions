@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { performerName, applyAll, applySelected, collectPreview, describeChange, mergeUnknown, shortPath, splitList } from "../src/pathparser.js";
+import { performerName, applySelected, classify, describeChange, fieldSummary, filterRows, mergeUnknown, previewAll, shortPath, splitList, totals } from "../src/pathparser.js";
 
 test("splitList trims and drops empties", () => {
   assert.deepEqual(splitList(" performers, models ,,\nstars"), ["performers", "models", "stars"]);
@@ -23,19 +23,47 @@ test("mergeUnknown adds counts without case", () => {
     [{ name: "Amy", count: 1 }, { name: "Zoe", count: 5 }]);
 });
 
-const page = (rows, nextCursor, extra = {}) => ({ rows, nextCursor, scanned: 10, skippedNoScan: 1, skippedOrganized: 0, unchanged: 9 - rows.length, unknownPerformers: [], ...extra });
+const page = (items, nextCursor, extra = {}) => ({ items, nextCursor, total: null, unknownPerformers: [], ...extra });
 
-test("collectPreview reads pages until enough rows", async () => {
+test("previewAll reads every page and keeps the total from the first", async () => {
   const calls = [];
-  const pages = [page([{ id: 1 }], 10), page([], 20, { unknownPerformers: [{ name: "Zoe", count: 1 }] }), page([{ id: 21 }, { id: 22 }], 30), page([{ id: 31 }], null)];
+  const pages = [page([{ id: 1 }], 10, { total: 4 }), page([], 20, { unknownPerformers: [{ name: "Zoe", count: 1 }] }), page([{ id: 21 }, { id: 22 }], null)];
   const post = async (path, body) => { calls.push([path, body.cursor]); return pages.shift(); };
-  const result = await collectPreview(post, "gallery", 0, 3);
+  const seen = [];
+  const rows = await previewAll(post, "gallery", state => seen.push(state));
   assert.deepEqual(calls, [["/preview", 0], ["/preview", 10], ["/preview", 20]]);
-  assert.deepEqual(result.rows.map(row => row.id), [1, 21, 22]);
-  assert.equal(result.nextCursor, 30);
-  assert.equal(result.scanned, 30);
-  assert.equal(result.skippedNoScan, 3);
-  assert.deepEqual(result.unknownPerformers, [{ name: "Zoe", count: 1 }]);
+  assert.deepEqual(rows.map(row => row.id), [1, 21, 22]);
+  assert.deepEqual(seen.map(state => [state.rows.length, state.total, state.done]), [[1, 4, false], [1, 4, false], [3, 4, true]]);
+  assert.deepEqual(seen.at(-1).unknownPerformers, [{ name: "Zoe", count: 1 }]);
+});
+
+test("previewAll stops when no longer live", async () => {
+  let live = true;
+  const post = async () => { live = false; return page([{ id: 1 }], 10); };
+  assert.equal(await previewAll(post, "image", () => {}, () => live), null);
+});
+
+const rows = [
+  { id: 1, path: "/p/performers/anna/Beach Day", title: "Beach", status: "change", changes: [{ field: "title", from: "Beach", to: "Beach Day" }, { field: "performer", to: "Bella" }, { field: "performer", to: "Eve" }] },
+  { id: 2, path: "/p/performers/zoe/Set", title: null, status: "change", unknownPerformer: "zoe", changes: [{ field: "date", from: null, to: "2021" }] },
+  { id: 3, path: "/p/performers/anna/old", title: "old", status: "noscan", changes: [] },
+  { id: 4, path: "/p/performers/anna/done", title: "done", status: "organized", changes: [] },
+  { id: 5, path: "/p/performers/zoe/same", title: "same", status: "unchanged", unknownPerformer: "zoe", changes: [] },
+];
+
+test("classify and totals sort rows into tabs", () => {
+  assert.deepEqual(classify(rows[1]), { change: true, unknown: true, skipped: false, unchanged: false });
+  const t = totals(rows);
+  assert.deepEqual([t.all, t.change, t.unknown, t.skipped, t.unchanged, t.noscan, t.organized], [5, 2, 2, 2, 1, 1, 1]);
+  assert.deepEqual(t.fields, { title: 1, performer: 1, date: 1 });
+  assert.equal(fieldSummary(t.fields), "titles on 1, dates on 1, performers added on 1");
+});
+
+test("filterRows narrows by tab and text", () => {
+  assert.deepEqual(filterRows(rows, "change", "").map(row => row.id), [1, 2]);
+  assert.deepEqual(filterRows(rows, "all", "BEACH DAY").map(row => row.id), [1]);
+  assert.deepEqual(filterRows(rows, "all", "eve").map(row => row.id), [1]);
+  assert.deepEqual(filterRows(rows, "unknown", "same").map(row => row.id), [5]);
 });
 
 test("applySelected sends chunks of 500", async () => {
@@ -44,14 +72,6 @@ test("applySelected sends chunks of 500", async () => {
   const ids = Array.from({ length: 1201 }, (_, index) => index + 1);
   assert.equal(await applySelected(post, "image", ids), 1201);
   assert.deepEqual(sizes, [500, 500, 201]);
-});
-
-test("applyAll follows the cursor to the end", async () => {
-  const results = [{ updated: 2, scanned: 200, nextCursor: 200 }, { updated: 1, scanned: 50, nextCursor: null }];
-  const cursors = [];
-  const post = async (path, body) => { cursors.push(body.cursor); return results.shift(); };
-  assert.deepEqual(await applyAll(post, "gallery"), { updated: 3, scanned: 250 });
-  assert.deepEqual(cursors, [0, 200]);
 });
 
 test("performerName turns folder names into names", () => {

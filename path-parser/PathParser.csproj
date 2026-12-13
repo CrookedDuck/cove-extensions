@@ -15,6 +15,8 @@
   <ItemGroup>
     <None Include="extension.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <None Include="dist/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <!-- English words by frequency, for splitting run-together names. See data/WORDS-LICENSE.txt. -->
+    <EmbeddedResource Include="data/words.txt.gz" LogicalName="PathParser.words.txt.gz" />
   </ItemGroup>
   <ItemGroup>
     <Compile Remove="tests/**;frontend/**" />
