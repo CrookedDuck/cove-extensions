@@ -1,0 +1,18 @@
+{
+  "id": "io.github.crookedduck.gallery-organizer",
+  "name": "Gallery Organizer",
+  "version": "1.0.0",
+  "description": "Copies each gallery's performers, tags, studio and date to its images, then moves the images (or the zip) into a folder named after the gallery, using a template such as $studio/$gallery. File names stay as they are. Dry run, preview and undo.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/gallery-organizer",
+  "kind": "extension",
+  "categories": ["images", "tools"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "GalleryOrganizer.dll",
+  "jsBundle": "assets/gallery-organizer.mjs",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": [], "scraperRuntime": [], "downloaderRuntime": [] }
+}
