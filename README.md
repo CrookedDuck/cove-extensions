@@ -87,39 +87,24 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 
 Upload `path-parser/artifacts/PathParser.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test path-parser/tests` and `npm test --prefix path-parser/frontend`.
 
-## Copy Gallery to Images
+## Gallery Organizer
 
-**Copy Gallery to Images** copies a gallery's metadata onto every image in it. It runs only when you press it:
+**Gallery Organizer** replaces Copy Gallery to Images and Gallery Folders. For each gallery, by default only galleries marked organized, it does two steps:
 
-- **On a gallery's page**, press **Copy to images** next to **Edit**.
-- **In the galleries list**, select galleries and press **Copy to images** in the selection bar.
+1. **Copy to images** puts the gallery's performers, tags, studio, date and photographer (and code and details if you turn them on) on every image in it.
+2. **Move to folders** moves the gallery's images into a folder named after the gallery, for example `IMAGE_ROOT/Sunset Studios/2021/Red Dress/` or `IMAGE_ROOT/PERFORMER/sunset-studios/red-dress/`. Every file keeps its name.
 
-Open **Settings → Extensions → Copy Gallery to Images** (`/settings/gallery-copy`) to choose the fields: performers, tags, studio, date and photographer by default, and code and details if you turn them on. Tags and performers are added, never removed. Studio, date, photographer, code and details only fill empty fields, unless you turn on **Replace values the image already has**. Images marked organized are skipped unless you turn that off. An empty field on the gallery never clears the image's value.
+Either step can be turned off. It runs only when you press it:
 
-Two more options:
+- **On a gallery's page**, press **Copy & move** next to **Edit**.
+- **In the galleries list**, select galleries and press **Copy to images and move** in the selection bar.
+- **Under Settings → Extensions → Gallery Organizer** (`/settings/gallery-organizer`), press **Save and preview**, then **Apply to … galleries**.
 
-- **Only copy from galleries marked organized.** Galleries that aren't marked organized are skipped, and the message says how many were.
-- **Dry run.** Copy to images only reports what it would change, such as `Would update 3 of 4 images in “Beach Day” (performers on 2, tags on 3, studio on 1)`, and saves nothing. The gallery page's button then reads **Copy to images (dry run)** and doesn't ask for confirmation. Turn it off to apply.
+**The preview** checks every matching gallery and shows its progress as it goes (`Checked 150 of 430 galleries…`). It starts with the totals: how many galleries matched (and how many Cove has in all), how many will change, how many images get details and how many files move, and how many lack a value the template needs or need attention. Tabs with counts (**Will change**, **Needs attention**, **Missing a value**, **Nothing to do**) and a filter by name or folder narrow the list. Each row shows how many images get details and the gallery's folder now, crossed out, above its new folder. **Show files** lists example file moves and every file that stays behind, with the reason. **Apply** works through the galleries that will change in batches, with a progress bar, and records them as one run for Undo.
 
-### Build on Linux
+**Copy to images.** Tags and performers are added, never removed. Studio, date, photographer, code and details only fill empty fields, unless you turn on **Replace values the image already has**. Images marked organized are skipped unless you turn that off. An empty field on the gallery never clears the image's value.
 
-Install the .NET 10 SDK and `zip`. From this repository root, run:
-
-```sh
-./gallery-copy/package.sh
-```
-
-Upload `gallery-copy/artifacts/GalleryCopy.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-copy/tests`.
-
-## Gallery Folders
-
-**Gallery Folders** moves each gallery's images into a folder named after the gallery, for example `IMAGE_ROOT/Sunset Studios/2021/Red Dress/` or `IMAGE_ROOT/PERFORMER/Sunset Studios/Red Dress/`. Every file keeps its name. It runs only when you press it:
-
-- **On a gallery's page**, press **Move to folder** next to **Edit**.
-- **In the galleries list**, select galleries and press **Move to gallery folders** in the selection bar.
-- **Under Settings → Extensions → Gallery Folders** (`/settings/gallery-folders`), press **Save and preview** to see what would happen to every gallery, then **Move** to move the galleries listed.
-
-**The folder template** works like the Renamer extension's: `$token`s, optional groups `{ … }` that disappear when every token in them is empty, `/` between folder levels, and `$$` for a dollar sign. **A gallery missing a token is skipped**: with `$studio/$gallery`, galleries without a studio stay where they are, and the preview and message say what they lack. Put a token in `{ }` to make it optional instead: `{$studio/}$gallery` puts galleries without a studio straight under the starting folder. You can turn the skipping off, and then a level whose tokens are all empty is left out. The tokens describe the gallery: `$gallery` (its title, or its folder or zip name when it has none), `$title`, `$folder` (its current folder or zip name), `$studio`, `$parentStudio`, `$performers`, `$performer` (the first one), `$tags`, `$date`, `$year`, `$month`, `$day`, `$code`, `$photographer` and `$id`. Performers and tags are sorted by name and joined with `, ` (both changeable), three at most by default. Characters that folder names can't hold are removed, and a `:` becomes ` - `. The settings page shows what the template gives for your recent galleries as you type.
+**The folder template** works like the Renamer extension's: `$token`s, optional groups `{ … }` that disappear when every token in them is empty, `/` between folder levels, and `$$` for a dollar sign. **A gallery missing a token is skipped**: with `$studio/$gallery`, galleries without a studio stay where they are, and the preview and message say what they lack. Put a token in `{ }` to make it optional instead: `{$studio/}$gallery` puts galleries without a studio straight under the starting folder. You can turn the skipping off, and then a level whose tokens are all empty is left out. The tokens describe the gallery: `$gallery` (its title, or its folder or zip name when it has none), `$title`, `$folder` (its current folder or zip name), `$studio`, `$parentStudio`, `$performers`, `$performer` (the first one), `$tags`, `$date`, `$year`, `$month`, `$day`, `$code`, `$photographer` and `$id`. Performers and tags are sorted by name and joined with `, ` (both changeable), three at most by default. Characters that folder names can't hold are removed, and a `:` becomes ` - `. **Write token values in** changes the case of every token's value: as they are, lowercase, UPPERCASE, Title Case, kebab-case (`My Big Fat Greek Wedding` becomes `my-big-fat-greek-wedding`) or snake_case (`my_big_fat_greek_wedding`). Text you type in the template stays as typed. The settings page shows what the template gives for your recent galleries as you type, with the current folder crossed out above the new one.
 
 **Under** is where the template starts: by default the Cove library folder the files are in now, or one of your library folders.
 
@@ -134,14 +119,16 @@ How it handles the awkward cases:
 - **Gallery folders.** A gallery made from a folder is linked to its new folder, so Cove's scan doesn't make a second gallery for it. A gallery without a folder is linked too unless you turn that off. Files left behind (see above) can still become a gallery of their own if **Create galleries from folders** is on in Cove.
 - **Empty folders** that the move leaves behind are deleted, unless you turn that off. Folders with anything left in them (such as a nested gallery's folder, or files that aren't images), library folders and the kept folders are never deleted.
 
-**Dry run** is on when you install it: the gallery button then reads **Move to folder (dry run)** and the bulk action only reports what it would move. Turn it off to move. **Undo the last run** in the settings moves the files of the last run back and points the galleries back at their old folders. The last 20 runs are kept.
+**Dry run** is on when you install it: the gallery button then reads **Copy & move (dry run)** and the bulk action only reports what it would do, such as `Dry run, nothing was changed. Would update 3 of 4 images in “Beach Day” (performers on 2, tags on 3, studio on 1). Would move 4 image files of “Beach Day” to /data/images/Sunset Studios/Beach Day.` Turn it off to apply. **Undo the last run** in the settings moves the files of the last run back and points the galleries back at their old folders; details already copied to images stay. The last 20 runs are kept.
+
+**Coming from Copy Gallery to Images or Gallery Folders:** Gallery Organizer keeps its own settings, so set the template and fields again. Undo any Gallery Folders run you may still want to take back before you uninstall Gallery Folders, because its undo history stays with it.
 
 ### Build on Linux
 
 Install the .NET 10 SDK and `zip`. From this repository root, run:
 
 ```sh
-./gallery-folders/package.sh
+./gallery-organizer/package.sh
 ```
 
-Upload `gallery-folders/artifacts/GalleryFolders.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-folders/tests`.
+Upload `gallery-organizer/artifacts/GalleryOrganizer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-organizer/tests`.

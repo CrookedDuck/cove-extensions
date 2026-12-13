@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The planners, template, options, journal and summaries have no Cove dependency, so the tests compile them directly. -->
+    <Compile Include="../src/CopyPlanner.cs" Link="CopyPlanner.cs" />
+    <Compile Include="../src/CopyOptions.cs" Link="CopyOptions.cs" />
+    <Compile Include="../src/CopySummary.cs" Link="CopySummary.cs" />
+    <Compile Include="../src/MovePlanner.cs" Link="MovePlanner.cs" />
+    <Compile Include="../src/FolderOptions.cs" Link="FolderOptions.cs" />
+    <Compile Include="../src/MoveSummary.cs" Link="MoveSummary.cs" />
+    <Compile Include="../src/FolderTemplate.cs" Link="FolderTemplate.cs" />
+    <Compile Include="../src/GalleryOptions.cs" Link="GalleryOptions.cs" />
+    <Compile Include="../src/Journal.cs" Link="Journal.cs" />
+    <Compile Include="../src/Summary.cs" Link="Summary.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+</Project>
