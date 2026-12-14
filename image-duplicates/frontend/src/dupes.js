@@ -18,9 +18,9 @@ export function formatBytes(bytes) {
 
 /** The distance presets, as in Cove's video Duplicate Finder. */
 export const PRESETS = [
-  [0, "Exact", "Same hash: the same picture, perhaps resized or saved again"],
-  [4, "Very close", "Recompressed, resized or slightly cropped copies"],
-  [8, "Close", "Also edited copies, such as watermarks or colour changes. Check these"],
+  [0, "Exact", "Same hash: the same picture, resized or saved again"],
+  [4, "Very close", "Also copies that were recompressed harder"],
+  [8, "Close", "Also lightly edited copies, such as colour changes. Check these"],
   [12, "Loose", "Also similar shots from the same set. Expect pictures that aren't copies"],
 ];
 

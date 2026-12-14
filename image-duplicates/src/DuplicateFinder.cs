@@ -33,7 +33,7 @@ public static class DuplicateFinder
     /// </summary>
     public static List<DuplicateGroup> Find(IReadOnlyList<HashedFile> files, int distance, IReadOnlyDictionary<int, ImageFacts>? facts = null,
         IEnumerable<IReadOnlyCollection<int>>? notDuplicates = null)
-        => Group(files, Cluster(files, distance), facts, notDuplicates);
+        => Group(files, Cluster(files, distance), facts, notDuplicates, distance);
 
     /// <summary>The sets of two or more images whose hashes are linked by steps of at most <paramref name="distance"/> bits.</summary>
     public static List<int[]> Cluster(IReadOnlyList<HashedFile> files, int distance)
@@ -110,23 +110,36 @@ public static class DuplicateFinder
             .ToList();
     }
 
-    /// <summary>Turns clusters into groups: picks each keeper and drops groups marked as not duplicates.</summary>
+    /// <summary>
+    /// Turns clusters into groups. A cluster can chain: A is close to B and B to C, while A and C differ. So each
+    /// group starts from the best remaining image (the keeper) and takes only images whose hash is within
+    /// <paramref name="distance"/> of it, that have the same shape, and that <paramref name="same"/> accepts (the
+    /// pixel check). What is left starts the next group. Groups marked as not duplicates are dropped.
+    /// </summary>
     public static List<DuplicateGroup> Group(IReadOnlyList<HashedFile> files, IEnumerable<int[]> clusters, IReadOnlyDictionary<int, ImageFacts>? facts = null,
-        IEnumerable<IReadOnlyCollection<int>>? notDuplicates = null)
+        IEnumerable<IReadOnlyCollection<int>>? notDuplicates = null, int distance = MaxDistance, Func<int, int, bool>? same = null)
     {
         var byImage = files.GroupBy(f => f.ImageId).ToDictionary(g => g.Key, g => g.ToList());
         var ignored = (notDuplicates ?? []).Select(set => set.ToHashSet()).ToList();
         var groups = new List<DuplicateGroup>();
-        foreach (var ids in clusters)
+        int Apart(int a, int b) => byImage[a].Min(fa => byImage[b].Min(fb => Distance(fa.Hash, fb.Hash)));
+        foreach (var cluster in clusters)
         {
-            // A group the person said holds no duplicates stays hidden until a new image joins it.
-            if (ignored.Any(set => ids.All(set.Contains)))
-                continue;
-            var memberFiles = ids.SelectMany(id => byImage[id]).ToList();
-            var keeper = PickKeeper(memberFiles, facts);
-            var keeperHashes = byImage[keeper].Select(f => f.Hash).ToList();
-            var distances = ids.ToDictionary(id => id, id => byImage[id].Min(f => keeperHashes.Min(h => Distance(h, f.Hash))));
-            groups.Add(new DuplicateGroup(Order(ids.ToList(), memberFiles, facts, keeper), keeper, distances, distances.Values.Max()));
+            var remaining = Ranked(cluster.SelectMany(id => byImage[id]).ToList(), facts);
+            while (remaining.Count > 1)
+            {
+                var keeper = remaining[0];
+                var members = remaining.Where(id => id == keeper
+                    || (Apart(keeper, id) <= distance && SameShape(Best(byImage[keeper]), Best(byImage[id])) && (same?.Invoke(keeper, id) ?? true))).ToList();
+                remaining = remaining.Except(members).ToList();
+                if (members.Count < 2)
+                    continue;
+                // A group the person said holds no duplicates stays hidden until a new image joins it.
+                if (ignored.Any(set => members.All(set.Contains)))
+                    continue;
+                var distances = members.ToDictionary(id => id, id => Apart(keeper, id));
+                groups.Add(new DuplicateGroup(members, keeper, distances, distances.Values.Max()));
+            }
         }
         // Most space to free first, then the closest matches.
         var bytes = BytesByImage(files);
@@ -135,6 +148,21 @@ public static class DuplicateFinder
             .ThenBy(g => g.MaxDistance)
             .ThenBy(g => g.Keeper)
             .ToList();
+    }
+
+    /// <summary>An image's largest file, which the keeper rules and the pixel check use.</summary>
+    public static HashedFile Best(IEnumerable<HashedFile> files)
+        => files.OrderByDescending(f => (long)f.Width * f.Height).ThenByDescending(f => f.Size).First();
+
+    /// <summary>Copies keep their shape: a resized copy has the same aspect ratio, a slightly cropped one nearly so.
+    /// Unknown sizes pass.</summary>
+    public static bool SameShape(HashedFile a, HashedFile b)
+    {
+        if (a.Width <= 0 || a.Height <= 0 || b.Width <= 0 || b.Height <= 0)
+            return true;
+        var ra = (double)a.Width / a.Height;
+        var rb = (double)b.Width / b.Height;
+        return Math.Abs(ra - rb) / Math.Max(ra, rb) <= 0.05;
     }
 
     /// <summary>The bit ranges of distance + 1 blocks covering all 64 bits, as evenly as possible.</summary>
@@ -157,15 +185,9 @@ public static class DuplicateFinder
     public static int PickKeeper(IReadOnlyList<HashedFile> files, IReadOnlyDictionary<int, ImageFacts>? facts)
         => Ranked(files, facts).First();
 
-    private static List<int> Order(List<int> ids, IReadOnlyList<HashedFile> files, IReadOnlyDictionary<int, ImageFacts>? facts, int keeper)
-    {
-        var ranked = Ranked(files, facts);
-        return ranked.Where(ids.Contains).OrderBy(id => id == keeper ? 0 : 1).ToList();
-    }
-
     private static List<int> Ranked(IReadOnlyList<HashedFile> files, IReadOnlyDictionary<int, ImageFacts>? facts)
         => files.GroupBy(f => f.ImageId)
-            .Select(g => (Id: g.Key, Best: g.OrderByDescending(f => (long)f.Width * f.Height).ThenByDescending(f => f.Size).First()))
+            .Select(g => (Id: g.Key, Best: Best(g)))
             .OrderByDescending(x => (long)x.Best.Width * x.Best.Height)
             .ThenByDescending(x => x.Best.Size)
             .ThenByDescending(x => Lossless(x.Best.Format))

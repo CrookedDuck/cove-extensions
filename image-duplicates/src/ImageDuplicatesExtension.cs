@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ImageDuplicates;
 
-public sealed record SearchRequest(int? Distance, string? Under);
+public sealed record SearchRequest(int? Distance, string? Under, bool? CheckPixels);
 public sealed record ResolveRequest(List<GroupChoice>? Groups, bool? AttachFiles);
 public sealed record IgnoreRequest(List<int>? Ids);
 
@@ -35,6 +35,8 @@ public sealed class ImageDuplicatesExtension : FullExtensionBase
     };
 
     private IEventBus? _events;
+    private Cove.Core.Interfaces.CoveConfiguration? _config;
+
     private readonly SemaphoreSlim _resolving = new(1, 1);
 
     private string RouteBase => "/api/extensions/" + Id;
@@ -42,6 +44,7 @@ public sealed class ImageDuplicatesExtension : FullExtensionBase
     public override Task InitializeAsync(IServiceProvider services, CancellationToken ct = default)
     {
         _events = services.GetService<IEventBus>();
+        _config = services.GetService<Cove.Core.Interfaces.CoveConfiguration>();
         return base.InitializeAsync(services, ct);
     }
 
@@ -66,12 +69,17 @@ public sealed class ImageDuplicatesExtension : FullExtensionBase
                     imageFiles = imageFiles.Where(f => f.Path.StartsWith(under + "/"));
                 var rows = await imageFiles
                     .SelectMany(f => f.Fingerprints.Where(fp => fp.Type == "phash" && fp.Value != "")
-                        .Select(fp => new { ImageId = f.ImageId!.Value, FileId = f.Id, fp.Value, f.Width, f.Height, f.Size, f.Format, f.Path }))
+                        .Select(fp => new { ImageId = f.ImageId!.Value, FileId = f.Id, fp.Value, f.Width, f.Height, f.Size, f.Format, f.Path, InZip = f.ZipFileId != null }))
                     .ToListAsync(ct);
                 var files = new List<HashedFile>(rows.Count);
+                var inZip = new HashSet<int>();
                 foreach (var row in rows)
                     if (DuplicateFinder.TryParse(row.Value, out var hash))
+                    {
                         files.Add(new HashedFile(row.ImageId, row.FileId, hash, row.Width, row.Height, row.Size, row.Format, row.Path));
+                        if (row.InZip)
+                            inZip.Add(row.FileId);
+                    }
 
                 var hashedImages = files.Select(f => f.ImageId).ToHashSet();
                 var withFiles = await imageFiles.Select(f => f.ImageId!.Value).Distinct().CountAsync(ct);
@@ -81,7 +89,40 @@ public sealed class ImageDuplicatesExtension : FullExtensionBase
                 var inClusters = clusters.SelectMany(ids => ids).ToHashSet();
                 files = files.Where(f => inClusters.Contains(f.ImageId)).ToList();
                 var facts = await LoadFactsAsync(db, inClusters.ToList(), ct);
-                var groups = DuplicateFinder.Group(files, clusters, facts.ToDictionary(f => f.Key, f => f.Value.Facts), await LoadIgnoredAsync(ct));
+                var factsById = facts.ToDictionary(f => f.Key, f => f.Value.Facts);
+                var ignoredSets = await LoadIgnoredAsync(ct);
+                var rejected = 0;
+                var unreadable = new HashSet<int>();
+                Func<int, int, bool>? same = null;
+                if (body.CheckPixels != false)
+                {
+                    // Read every candidate's pixels once, in parallel, before grouping.
+                    var best = files.GroupBy(f => f.ImageId).ToDictionary(g => g.Key, g => DuplicateFinder.Best(g));
+                    var looks = new System.Collections.Concurrent.ConcurrentDictionary<int, Signature?>();
+                    await Parallel.ForEachAsync(best.Values, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2), CancellationToken = ct },
+                        (file, _) =>
+                        {
+                            looks[file.ImageId] = inZip.Contains(file.FileId) ? null : PixelCheck.Load(file.Path, _config?.FfmpegPath);
+                            return ValueTask.CompletedTask;
+                        });
+                    var tolerance = PixelCheck.Tolerance(distance);
+                    same = (keeper, other) =>
+                    {
+                        var (a, b) = (looks.GetValueOrDefault(keeper), looks.GetValueOrDefault(other));
+                        if (a is null || b is null)
+                        {
+                            // Files inside a zip, or ones that can't be read, are matched by their hash alone.
+                            if (a is null) unreadable.Add(keeper);
+                            if (b is null) unreadable.Add(other);
+                            return true;
+                        }
+                        if (PixelCheck.Difference(a, b) <= tolerance)
+                            return true;
+                        rejected++;
+                        return false;
+                    };
+                }
+                var groups = DuplicateFinder.Group(files, clusters, factsById, ignoredSets, distance, same);
                 var bytes = DuplicateFinder.BytesByImage(files);
                 var filesByImage = files.GroupBy(f => f.ImageId).ToDictionary(g => g.Key, g => g.GroupBy(f => f.FileId).Select(x => x.First()).ToList());
 
@@ -91,6 +132,9 @@ public sealed class ImageDuplicatesExtension : FullExtensionBase
                     images = withFiles,
                     hashed = hashedImages.Count,
                     unhashed = Math.Max(0, withFiles - hashedImages.Count),
+                    pixelChecked = body.CheckPixels != false,
+                    rejected,
+                    @unchecked = unreadable.Count,
                     seconds = Math.Round((DateTime.UtcNow - started).TotalSeconds, 1),
                     groups = groups.Select(g => new
                     {
