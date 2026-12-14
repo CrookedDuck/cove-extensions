@@ -132,3 +132,31 @@ Install the .NET 10 SDK and `zip`. From this repository root, run:
 ```
 
 Upload `gallery-organizer/artifacts/GalleryOrganizer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test gallery-organizer/tests`.
+
+## Image Duplicates
+
+**Image Duplicates** finds images that look the same and keeps the best copy of each. Cove's own Duplicate Finder only covers videos. This extension compares the perceptual hashes Cove already stores for images, so it finds copies that were resized, recompressed, saved in another format or slightly cropped. Images without a hash are not compared. The page says how many there are and has a button that starts Cove's **Generate → Image perceptual hashes** job.
+
+Open **Settings → Extensions → Image Duplicates** (`/settings/image-duplicates`), pick how alike the copies must be and press **Find duplicates**:
+
+- **Exact** (same hash), **Very close** (up to 4 bits apart, the default), **Close** (8 bits: watermarked or colour-edited copies too) or **Loose** (12 bits: expect similar shots that aren't copies).
+- **Only below folder** limits the search to one part of the library.
+
+Each group shows its images side by side with their resolution, file size and format, how much is filled in, and how far each one's hash is from the kept image. The best value in each row is marked. The kept image is chosen by the most pixels, then the larger file, then a lossless format, then more tags, performers and galleries, then organized, then the oldest. **Keep this one** picks another. Every group is ticked at first. Untick the ones to leave alone, or use the box above the list for every group the filter shows. **Not duplicates** hides a group from later searches until a new image joins it.
+
+**Resolve** works on the ticked groups that the filter leaves on screen. For each group it adds the copies' tags, performers, galleries and URLs to the kept image, fills its empty title, date, studio, code, details and photographer, carries over organized, and points gallery covers at it. Cove's own image delete then removes the copies, with their thumbnails. Choose what happens to the copies' files:
+
+- **Delete the copies' files** (default) frees the space.
+- **Keep every file** moves the copies' files onto the kept image as extra files. Nothing is deleted from disk, and the next scan doesn't add them back.
+
+Ratings, likes and play history of the removed copies are not carried over.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./image-duplicates/package.sh
+```
+
+Upload `image-duplicates/artifacts/ImageDuplicates.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test image-duplicates/tests` and `npm test --prefix image-duplicates/frontend`.
