@@ -139,8 +139,11 @@ Upload `gallery-organizer/artifacts/GalleryOrganizer.zip` through **Install from
 
 Open **Settings → Extensions → Image Duplicates** (`/settings/image-duplicates`), pick how alike the copies must be and press **Find duplicates**:
 
-- **Exact** (same hash), **Very close** (up to 4 bits apart, the default), **Close** (8 bits: watermarked or colour-edited copies too) or **Loose** (12 bits: expect similar shots that aren't copies).
+- **Exact** (same hash), **Very close** (up to 4 bits apart, the default), **Close** (8 bits: lightly edited copies too) or **Loose** (12 bits: expect similar shots that aren't copies).
+- **Compare details** (on by default) takes a second look at every match. The 64-bit hash only sees an 8 × 8 summary of the picture, so two shots of the same pose with a different facial expression or a moved hand often share a hash. The check shrinks both images to 96 × 96 grey pixels with the ffmpeg Cove already uses and compares them in small overlapping blocks, ignoring brightness and contrast. Resized, recompressed and converted copies pass; a changed mouth or eye doesn't. A watermark or a crop changes a block too, so turn the check off to find those copies. Images inside zips are matched by their hash alone.
 - **Only below folder** limits the search to one part of the library.
+
+Every copy in a group must be within the distance of the kept image itself, not only of another copy, and must have the same shape (aspect ratio within 5 %).
 
 Each group shows its images side by side with their resolution, file size and format, how much is filled in, and how far each one's hash is from the kept image. The best value in each row is marked. The kept image is chosen by the most pixels, then the larger file, then a lossless format, then more tags, performers and galleries, then organized, then the oldest. **Keep this one** picks another. Every group is ticked at first. Untick the ones to leave alone, or use the box above the list for every group the filter shows. **Not duplicates** hides a group from later searches until a new image joins it.
 

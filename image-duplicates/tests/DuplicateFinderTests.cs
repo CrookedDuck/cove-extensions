@@ -68,8 +68,8 @@ public class DuplicateFinderTests
         }
         foreach (var distance in new[] { 0, 3, 6, 10 })
         {
-            var groups = DuplicateFinder.Find(files, distance);
-            var groupOf = groups.SelectMany((g, n) => g.ImageIds.Select(id => (id, n))).ToDictionary(x => x.id, x => x.n);
+            var clusters = DuplicateFinder.Cluster(files, distance);
+            var groupOf = clusters.SelectMany((ids, n) => ids.Select(id => (id, n))).ToDictionary(x => x.id, x => x.n);
             for (var a = 0; a < files.Count; a++)
                 for (var b = a + 1; b < files.Count; b++)
                     if (DuplicateFinder.Distance(files[a].Hash, files[b].Hash) <= distance)
@@ -108,15 +108,41 @@ public class DuplicateFinderTests
     }
 
     [Fact]
-    public void ReportsEachCopysDistanceToTheKeeper()
+    public void EveryCopyIsCloseToTheKeeperNotJustToAnotherCopy()
     {
+        // 3 is within 2 bits of 2 but 3 bits from the keeper, so it doesn't join through 2.
         var files = new[] { File(1, 0b0000, 200, 200), File(2, 0b0011), File(3, 0b0111) };
         var group = Assert.Single(DuplicateFinder.Find(files, 2));
         Assert.Equal(1, group.Keeper);
-        Assert.Equal(0, group.Distances[1]);
+        Assert.Equal([1, 2], group.ImageIds);
         Assert.Equal(2, group.Distances[2]);
-        Assert.Equal(3, group.Distances[3]); // joined through image 2
-        Assert.Equal(3, group.MaxDistance);
+        Assert.Equal(2, group.MaxDistance);
+    }
+
+    [Fact]
+    public void LeftoversFormTheirOwnGroup()
+    {
+        var files = new[] { File(1, 0b0000, 200, 200), File(2, 0b0001), File(3, 0b0111, 150, 150), File(4, 0b1111) };
+        var groups = DuplicateFinder.Find(files, 1);
+        Assert.Equal(2, groups.Count);
+        Assert.Contains(groups, g => g.ImageIds.SequenceEqual([1, 2]));
+        Assert.Contains(groups, g => g.ImageIds.SequenceEqual([3, 4]));
+    }
+
+    [Fact]
+    public void CopiesMustHaveTheSameShape()
+    {
+        var files = new[] { File(1, 5, 1600, 1200), File(2, 5, 800, 600), File(3, 5, 1200, 1600) };
+        var group = Assert.Single(DuplicateFinder.Find(files, 0));
+        Assert.Equal([1, 2], group.ImageIds);
+    }
+
+    [Fact]
+    public void ThePixelCheckCanTurnAMatchDown()
+    {
+        var files = new[] { File(1, 5, 200, 200), File(2, 5), File(3, 5) };
+        var group = Assert.Single(DuplicateFinder.Group(files, DuplicateFinder.Cluster(files, 0), distance: 0, same: (keeper, other) => other != 3));
+        Assert.Equal([1, 2], group.ImageIds);
     }
 
     [Fact]

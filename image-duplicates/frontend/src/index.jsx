@@ -90,6 +90,7 @@ function Group({ group, keep, selected, onSelect, onKeep, onIgnore, busy }) {
 export function ImageDuplicatesPage() {
   const [distance, setDistance] = useState(4);
   const [under, setUnder] = useState("");
+  const [checkPixels, setCheckPixels] = useState(true);
   const [result, setResult] = useState(null); // the last search
   const [groups, setGroups] = useState([]);
   const [picks, setPicks] = useState(new Map()); // group → image to keep, where it differs from the rules
@@ -115,7 +116,7 @@ export function ImageDuplicatesPage() {
     setError("");
     setStatus("");
     try {
-      const found = await post("/search", { distance, under: under.trim() || null });
+      const found = await post("/search", { distance, under: under.trim() || null, checkPixels });
       if (!alive.current) return;
       setResult(found);
       setGroups(found.groups);
@@ -206,6 +207,10 @@ export function ImageDuplicatesPage() {
           <span>{label} <small>{hint}</small></span>
         </label>)}
       </div>
+      <label className="dup-check">
+        <input type="checkbox" checked={checkPixels} disabled={busy} onChange={event => setCheckPixels(event.target.checked)} />
+        <span>Compare details <small>Looks at each match's pixels too, so shots that differ only in a facial expression, a hand or a watermark aren't grouped. Turn it off to also find cropped and watermarked copies.</small></span>
+      </label>
       <div className="dup-tools">
         <label className="dup-under">Only below folder <input value={under} disabled={busy} placeholder="Whole library, or a path such as /pics/performers" onChange={event => setUnder(event.target.value)} /></label>
         <button type="button" className="dup-primary" disabled={busy} onClick={find}>{result ? "Find again" : "Find duplicates"}</button>
@@ -224,6 +229,8 @@ export function ImageDuplicatesPage() {
         {result.groups.length === 0
           ? `No duplicates among ${plural(result.hashed, "image")}.`
           : <>Compared {plural(result.hashed, "image")} in {result.seconds} s. <b>{plural(groups.length, "group")}</b> left to review.</>}
+        {result.pixelChecked && result.rejected > 0 && <> Comparing details turned down {plural(result.rejected, "hash match", "hash matches")} between different shots.</>}
+        {result.pixelChecked && result.unchecked > 0 && <> {plural(result.unchecked, "image")} couldn't be read (in a zip, or ffmpeg couldn't open it), so {result.unchecked === 1 ? "it was" : "they were"} matched by hash alone.</>}
       </p>
       {groups.length > 0 && <>
         <p>Each group keeps the image with the most pixels, then the larger file, then the one with more filled in. Pick another with <i>Keep this one</i>.

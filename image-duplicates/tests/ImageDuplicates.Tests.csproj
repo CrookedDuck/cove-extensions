@@ -8,6 +8,7 @@
   <ItemGroup>
     <!-- The finder has no Cove dependency, so the tests compile it directly. -->
     <Compile Include="../src/DuplicateFinder.cs" Link="DuplicateFinder.cs" />
+    <Compile Include="../src/PixelCheck.cs" Link="PixelCheck.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
