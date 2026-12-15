@@ -28,7 +28,8 @@ public sealed class CloudServer : IAsyncDisposable
     private const int MaxLogLines = 600;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    // No automatic redirects: VastClient follows them itself so the API key goes along.
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
 
     private readonly IExtensionStore _store;
     private readonly string _dataDirectory;
