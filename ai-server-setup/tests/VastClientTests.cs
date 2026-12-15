@@ -45,3 +45,56 @@ public class VastClientTests
         Assert.Equal("loading", instance.ActualStatus);
     }
 }
+
+public class VastClientHttpTests
+{
+    private sealed class FakeVast : HttpMessageHandler
+    {
+        public List<string> Seen { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var auth = request.Headers.Authorization?.Parameter;
+            Seen.Add($"{path} {auth}");
+            HttpResponseMessage Json(int status, string body) => new((System.Net.HttpStatusCode)status) { Content = new StringContent(body) };
+            if (auth != "good-key-0123456789abcdef" && auth != "instances-only-key-0123456789")
+                return Task.FromResult(Json(401, """{"error": "This action requires login."}"""));
+            return Task.FromResult(path switch
+            {
+                // vast.ai moving an endpoint: the key must go along to the new address.
+                "/api/v0/users/current/" => new HttpResponseMessage(System.Net.HttpStatusCode.MovedPermanently) { Headers = { Location = new Uri("/api/v0/users/me/", UriKind.Relative) } },
+                "/api/v0/users/me/" when auth == "good-key-0123456789abcdef" => Json(200, """{"credit": 18.42}"""),
+                "/api/v0/users/me/" => Json(403, """{"msg": "Permission denied"}"""),
+                "/api/v1/instances/" => Json(200, """{"instances": []}"""),
+                _ => Json(404, "{}"),
+            });
+        }
+    }
+
+    private static HttpClient Client(FakeVast fake) => new(fake);
+
+    [Fact]
+    public async Task KeepsTheKeyAcrossRedirectsAndReadsTheCredit()
+    {
+        var fake = new FakeVast();
+        var credit = await new VastClient(Client(fake), "good-key-0123456789abcdef").GetCreditAsync(CancellationToken.None);
+        Assert.Equal(18.42, credit);
+        Assert.All(fake.Seen, line => Assert.EndsWith("good-key-0123456789abcdef", line));
+    }
+
+    [Fact]
+    public async Task AcceptsAKeyThatMayOnlyManageInstances()
+    {
+        var credit = await new VastClient(Client(new FakeVast()), "instances-only-key-0123456789").GetCreditAsync(CancellationToken.None);
+        Assert.Null(credit);
+    }
+
+    [Fact]
+    public async Task RefusesAWrongKeyWithVastsReason()
+    {
+        var error = await Assert.ThrowsAsync<VastApiException>(() => new VastClient(Client(new FakeVast()), "wrong-key-0123456789abcdef").GetCreditAsync(CancellationToken.None));
+        Assert.Contains("did not accept the API key", error.Message);
+        Assert.Contains("requires login", error.Message);
+    }
+}

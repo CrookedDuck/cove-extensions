@@ -1,7 +1,7 @@
 {
   "id": "io.github.crookedduck.ai-server-setup",
   "name": "AI Server Setup",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sets up the AI server that the AI extensions (AI Core, AI Faces, AI Tagging…) talk to: rent a GPU on vast.ai with one click, or install it on your own computer, and point AI Core at it.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/ai-server-setup",

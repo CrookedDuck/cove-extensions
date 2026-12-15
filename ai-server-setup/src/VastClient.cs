@@ -169,30 +169,60 @@ public sealed class VastClient(HttpClient http, string apiKey)
             await ReadJsonAsync(response, ct);
     }
 
-    /// <summary>Checks the key by reading the account; returns the account's credit.</summary>
+    /// <summary>
+    /// Checks the key. Returns the account's credit, or null when the key works but may not read the
+    /// account (a key limited to instances, for example).
+    /// </summary>
     public async Task<double?> GetCreditAsync(CancellationToken ct)
     {
-        using var response = await SendAsync(HttpMethod.Get, "/users/current", null, ct);
-        var json = await ReadJsonAsync(response, ct);
-        return Num(json, "credit") ?? Num(json, "balance");
-    }
-
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken ct, bool allowNotFound = false)
-    {
-        using var request = new HttpRequestMessage(method, BaseUrl + path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        if (body is not null)
-            // A plain body with a length (JsonContent streams it chunked, which some servers do not read).
-            request.Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
-        HttpResponseMessage response;
         try
         {
-            response = await http.SendAsync(request, ct);
+            using var response = await SendAsync(HttpMethod.Get, "/users/current/", null, ct);
+            var json = await ReadJsonAsync(response, ct);
+            return Num(json, "credit") ?? Num(json, "balance");
         }
-        catch (HttpRequestException ex)
+        catch (VastApiException ex) when (ex.Status is 401 or 403)
         {
-            throw new VastApiException($"Could not reach vast.ai: {ex.Message}", 502);
+            // The check vast.ai's own API guide uses: list the instances.
+            using var response = await SendAsync(HttpMethod.Get, "/instances/", null, ct, version: "v1");
+            await ReadJsonAsync(response, ct);
+            return null;
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken ct, bool allowNotFound = false, string version = "v0")
+    {
+        var url = new Uri((version == "v0" ? BaseUrl : BaseUrl.Replace("/api/v0", "/api/" + version)) + path);
+        HttpResponseMessage response;
+        // Redirects are followed here rather than by HttpClient, which drops the Authorization header
+        // on every redirect, so vast.ai would see the redirected request as not logged in.
+        for (var hop = 0; ; hop++)
+        {
+            using var request = new HttpRequestMessage(method, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            if (body is not null)
+                // A plain body with a length (JsonContent streams it chunked, which some servers do not read).
+                request.Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            try
+            {
+                response = await http.SendAsync(request, ct);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new VastApiException($"Could not reach vast.ai: {ex.Message}", 502);
+            }
+            var code = (int)response.StatusCode;
+            if (code is >= 300 and < 400 && response.Headers.Location is { } location && hop < 3)
+            {
+                var next = location.IsAbsoluteUri ? location : new Uri(url, location);
+                response.Dispose();
+                if (next.Host != url.Host || next.Scheme != Uri.UriSchemeHttps && url.Scheme == Uri.UriSchemeHttps)
+                    throw new VastApiException($"vast.ai redirected to {next.Host}, which Cove does not send the API key to.", 502);
+                url = next;
+                continue;
+            }
+            break;
         }
         if (response.IsSuccessStatusCode || (allowNotFound && response.StatusCode == System.Net.HttpStatusCode.NotFound))
             return response;
@@ -202,7 +232,7 @@ public sealed class VastClient(HttpClient http, string apiKey)
         response.Dispose();
         var message = status switch
         {
-            401 or 403 => "vast.ai did not accept the API key.",
+            401 or 403 => "vast.ai did not accept the API key. Copy it again from vast.ai → Account → Keys; a key limited to some permissions needs to read and manage instances.",
             _ => $"vast.ai answered {status}.",
         };
         try
