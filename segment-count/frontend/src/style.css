@@ -1,0 +1,19 @@
+/* The slot box above the card's count row: empty once the count has moved into the row. */
+.sgc-anchor { display: block; }
+.sgc-inline { display: flex; justify-content: center; padding: 0 .5rem .25rem; }
+.sgc-holder { display: contents; }
+
+.sgc-list { display: grid; gap: 1px; }
+.sgc-item {
+  display: flex; align-items: baseline; gap: .5rem; padding: .2rem .25rem; border-radius: .25rem;
+  font-size: .75rem; line-height: 1.1rem; color: inherit; text-decoration: none;
+}
+.sgc-item:hover { background: color-mix(in srgb, currentColor 10%, transparent); color: var(--color-accent, inherit); }
+.sgc-time { flex: none; min-width: 2.6rem; font-variant-numeric: tabular-nums; opacity: .7; }
+.sgc-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgc-more { margin: .25rem .25rem 0; font-size: .7rem; opacity: .6; }
+
+.sgc-settings { display: grid; gap: .6rem; max-width: 40rem; }
+.sgc-settings p { margin: 0; }
+.sgc-check { display: inline-flex; gap: .45rem; align-items: center; }
+.sgc-hint { font-size: .85rem; opacity: .7; }

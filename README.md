@@ -21,6 +21,24 @@ Clone [Cove](https://github.com/yourcove/cove) into a sibling directory named `c
 
 Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install from ZIP** option. If your distro's SDK reports `NETSDK1226`, pass `-p:AllowMissingPrunePackageData=true` to the packaging script.
 
+## Segment Count
+
+**Segment Count** shows how many segments a video has on its card, in the row with the performer and tag counts, the way Stash shows a scene's markers. Hover the count (or tap it) to list the segments by start time, with their title or tag, and click one to play the video from there. The list shows the first 50; the count covers all of them. Videos without segments show no count.
+
+Face detections are left out of the count, because face detection can add hundreds of segments to one video. Tick **Count face detections too** under **Settings → Extensions → Segment Count** (`/settings/segment-count`) to include them. The setting is saved in the browser.
+
+The cards on a page ask for their counts together, in one request to the extension (`POST /api/extensions/io.github.crookedduck.segment-count/videos`, which needs the videos and segments read permissions). Counts are kept for a minute, so a new segment shows up on the card within a minute or after a reload.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./segment-count/package.sh
+```
+
+Upload `segment-count/artifacts/SegmentCount.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test segment-count/tests` and `npm test --prefix segment-count/frontend`.
+
 ## Send to Cadence
 
 **Send to Cadence** adds a button to a video's toolbar and a bulk action for selected videos. The videos appear in [Cadence Studio](https://github.com/CrookedDuck/cadence-studio)'s Video Library under **Sent from Cove**, ready to analyze or to link to a Project. Needs Cove 1.7.0 or newer.

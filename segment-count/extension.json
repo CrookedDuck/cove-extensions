@@ -1,0 +1,19 @@
+{
+  "id": "io.github.crookedduck.segment-count",
+  "name": "Segment Count",
+  "version": "0.1.0",
+  "description": "Shows how many segments a video has on its card, next to the performer and tag counts, with a list of them that jumps to each one.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/segment-count",
+  "kind": "extension",
+  "categories": ["videos"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "SegmentCount.dll",
+  "jsBundle": "dist/bundle.js",
+  "cssBundle": "dist/bundle.css",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": [], "scraperRuntime": [], "downloaderRuntime": [] }
+}
