@@ -181,3 +181,35 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `image-duplicates/artifacts/ImageDuplicates.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test image-duplicates/tests` and `npm test --prefix image-duplicates/frontend`.
+
+## AI Server Setup
+
+**AI Server Setup** gets the AI server running that skier233's [AI extensions](https://github.com/skier233/AI.Extensions) (AI Core, AI Faces, AI Tagging, AI Visual…) send media to ([nsfw_ai_model_server](https://github.com/skier233/nsfw_ai_model_server)), and points AI Core at it. Open **Settings → Extensions → AI Server Setup** (`/settings/ai-server-setup`). AI Core must be installed. The page has two tabs.
+
+### Rented GPU (vast.ai)
+
+1. Paste a [vast.ai API key](https://cloud.vast.ai/manage-keys/). Cove checks it and shows the account's credit. The key stays on the Cove server.
+2. Add the model files you downloaded from the [AI models page](https://github.com/skier233/nsfw_ai_model_server/wiki/AI-Models) (the zips as they are, plus `.lic` license files for SubscribeStar models). Cove keeps them and copies them to every machine it rents.
+3. **Find machines** lists single-GPU offers whose driver supports CUDA 13 (the AI server's PyTorch build needs it), cheapest first, with their download speed and traffic price. **Rent** asks for confirmation, then Cove:
+   - waits for the machine to boot, gives it Cove's own SSH key (made once, kept in the extension's data folder) and logs in;
+   - uploads its setup scripts and the model files, installs Python 3.12 and the AI server (the latest release, a few GB from PyPI and PyTorch's index, 5–10 minutes the first time), unpacks the models and starts the server;
+   - opens two tunnels over that one SSH connection: a port on Cove's computer that leads to the AI server, and a port on the machine that leads back to Cove;
+   - points AI Core at `http://127.0.0.1:<port>` and adds a path mapping for each library folder to this extension's media URL, keeping a copy of AI Core's earlier settings (**Undo** puts them back).
+
+The AI server is never exposed on the internet, and Cove does not need to be reachable from outside. The AI server reads each video from Cove through the tunnel (`GET /api/extensions/io.github.crookedduck.ai-server-setup/media/<secret>/<folder number>/<path>`), which answers only for files in Cove's library and only with the secret. It reads whole files, so your upload speed limits how fast large videos go, and vast.ai may charge for the machine's download traffic (shown per offer). The server reads videos and audio over HTTP itself; for images the setup starts it through a small launcher that downloads `http://` images before decoding them.
+
+The machine card shows the setup log, the GPU time and cost so far, and the AI server's own log. **Stop** ends GPU billing and keeps the disk (storage is still billed) so **Start again** skips the install, as long as vast.ai still has that GPU free. **Destroy** ends billing completely. Cove stops (or, under **Options**, destroys) the machine after 20 minutes without AI work, judged by the AI server's count of open requests and by media requests. If Cove is shut down or loses its network, a watchdog on the machine stops it itself after the idle time plus 10 minutes, using the instance's own vast.ai key. When Cove restarts it connects to the machine again.
+
+### Your own computer
+
+For an AI server on the computer that runs Cove, or on another one on the network such as a desktop with a better GPU. The tab shows the install steps for Windows, Linux or Docker (with a `docker-compose.yml` that mounts the library folders read-only and the matching path mappings), checks the server from Cove's side and lists its models, and connects AI Core. A server on another computer can read the files from a shared folder (enter where each library folder is on that computer) or have Cove send them over the network through the same media URL; images need a shared folder there.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./ai-server-setup/package.sh
+```
+
+Upload `ai-server-setup/artifacts/AiServerSetup.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. The zip ships SSH.NET and BouncyCastle, so Cove needs no `ssh` program. Tests: `dotnet test ai-server-setup/tests`, `npm test --prefix ai-server-setup/frontend` and `python3 -m unittest discover -s ai-server-setup/tests -p 'test_*.py'`. The scripts the rented machine runs are in `ai-server-setup/remote/`. `COVE_VAST_API_URL` points the extension at another vast.ai API address, for testing against a stand-in.
