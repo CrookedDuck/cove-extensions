@@ -144,6 +144,7 @@ function GroupsPage({ state, coveGroups, updatePlan }) {
     updatePlan((p) => ({
       ...p,
       groups: p.groups.filter((_, j) => j !== i),
+      removedGroups: [...new Set([...(p.removedGroups || []), key])],
       decisions: Object.fromEntries(Object.entries(p.decisions).map(([id, d]) => [id, d.group === key ? { ...d, group: undefined } : d])),
     }));
   };

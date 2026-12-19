@@ -52,6 +52,8 @@ public sealed class Plan
     /// <summary>How long a video's segments of an act must last in all before the video counts as tagged with it.</summary>
     public double MinSegmentSec { get; set; } = 20;
     public string TraitsGroup { get; set; } = "traits";
+    /// <summary>Keys of default groups the user removed, so they aren't added back.</summary>
+    public List<string> RemovedGroups { get; set; } = [];
     /// <summary>Decisions by tag ID.</summary>
     public Dictionary<int, Decision> Decisions { get; set; } = [];
 
@@ -70,12 +72,31 @@ public sealed class Plan
             }
         }
         plan ??= new Plan();
+        plan.RemovedGroups ??= [];
         if (plan.Groups.Count == 0)
             plan.Groups = Defaults.Groups();
+        else
+            AddNewDefaults(plan);
         plan.CategoryMap = new Dictionary<string, string>(plan.CategoryMap ?? [], StringComparer.OrdinalIgnoreCase);
         plan.Decisions ??= [];
         plan.SegmentGroups ??= [];
         return plan;
+    }
+
+    /// <summary>Default groups added in a later version (such as Accessories) join a saved plan, after the
+    /// default group they follow, unless the user removed them or has a group of that name.</summary>
+    public static void AddNewDefaults(Plan plan)
+    {
+        var defaults = Defaults.Groups();
+        for (var i = 0; i < defaults.Count; i++)
+        {
+            var group = defaults[i];
+            if (plan.RemovedGroups.Contains(group.Key)
+                || plan.Groups.Any(g => g.Key == group.Key || string.Equals(g.Name, group.Name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var after = defaults.Take(i).Reverse().Select(d => plan.Groups.FindIndex(g => g.Key == d.Key)).FirstOrDefault(x => x >= 0, -1);
+            plan.Groups.Insert(after + 1, group);
+        }
     }
 
     /// <summary>The problem with the plan's groups, or null.</summary>
