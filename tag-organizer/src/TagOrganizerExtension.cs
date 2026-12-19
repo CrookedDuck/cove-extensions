@@ -156,6 +156,15 @@ public sealed class TagOrganizerExtension : FullExtensionBase
             .RequireCovePermission(Permissions.TagsRead, Permissions.VideosRead)
             .WithName("TagOrganizerSnapshot");
 
+        // The video segments a split re-tags: those whose main or extra tags include one of the tags.
+        endpoints.MapPost(RouteBase + "/segments", async (SnapshotRequest body, DbContext db, CancellationToken ct) =>
+            {
+                var ids = (body.Ids ?? []).Where(id => id > 0).Distinct().Take(500).ToList();
+                return Results.Json(new { segments = await SegmentCopies.TakeAsync(db, ids, ct) }, Json.Options);
+            })
+            .RequireCovePermission(Permissions.TagsRead, Permissions.SegmentsRead)
+            .WithName("TagOrganizerSegments");
+
         endpoints.MapPost(RouteBase + "/traits", async (TraitRequest body, DbContext db, CancellationToken ct) =>
             {
                 var target = Traits.Targets.Contains(body.Target) ? body.Target! : "one-female";

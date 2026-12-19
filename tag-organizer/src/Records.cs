@@ -136,3 +136,44 @@ public static class RunStore
         return runs;
     }
 }
+
+/// <summary>A video segment as Cove's segment update takes it, so a split can add tags to it and Undo can put it back.</summary>
+public sealed record SegmentCopy(
+    int Id, int VideoId, double StartSec, double? EndSec, int? TagId, string? Kind, long? RefId, JsonElement? Payload,
+    string SourceKey, string? SourceRunId, float? Confidence, string? Title, string? ColorHint);
+
+public static class SegmentCopies
+{
+    /// <summary>The video segments whose main tag or extra tags (payload.secondaryTagIds) include one of the tags.</summary>
+    public static async Task<List<SegmentCopy>> TakeAsync(DbContext db, IReadOnlyCollection<int> tagIds, CancellationToken ct)
+    {
+        if (tagIds.Count == 0)
+            return [];
+        var ids = tagIds.ToHashSet();
+        var main = await db.Set<Segment>().AsNoTracking()
+            .Where(s => s.HostType == SegmentHostType.Video && s.TagId != null && tagIds.Contains(s.TagId.Value))
+            .ToListAsync(ct);
+        // Only rows whose JSON text holds secondaryTagIds and one of the IDs are read; the IDs are numbers.
+        var like = string.Join(" OR ", ids.Select(id => $"CAST(\"Payload\" AS TEXT) LIKE '%{id}%'"));
+#pragma warning disable EF1002 // The text holds only integer IDs.
+        var extra = await db.Set<Segment>()
+            .FromSqlRaw($"SELECT * FROM segments WHERE CAST(\"Payload\" AS TEXT) LIKE '%secondaryTagIds%' AND ({like})")
+            .AsNoTracking().ToListAsync(ct);
+#pragma warning restore EF1002
+        return main.Concat(extra.Where(s => s.HostType == SegmentHostType.Video && Secondary(s.Payload).Any(ids.Contains)))
+            .DistinctBy(s => s.Id)
+            .Select(s => new SegmentCopy(s.Id, s.HostId, s.StartSec, s.EndSec, s.TagId, s.Kind, s.RefId, s.Payload?.RootElement.Clone(),
+                s.SourceKey, s.SourceRunId, s.Confidence, s.Title, s.ColorHint))
+            .OrderBy(s => s.Id).ToList();
+    }
+
+    public static IEnumerable<int> Secondary(JsonDocument? payload)
+    {
+        if (payload is null || payload.RootElement.ValueKind != JsonValueKind.Object
+            || !payload.RootElement.TryGetProperty("secondaryTagIds", out var list) || list.ValueKind != JsonValueKind.Array)
+            yield break;
+        foreach (var item in list.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var id))
+                yield return id;
+    }
+}

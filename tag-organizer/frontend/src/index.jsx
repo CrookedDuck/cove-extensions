@@ -291,6 +291,7 @@ function ScanPage({ state, setState, onDone, flush }) {
           <tbody>
             <tr><td>Keep, in a group</td><td>{sum("keep")} <span className="tgo-muted">({counts["keep:high"] || 0} sure, {counts["keep:medium"] || 0} likely, {counts["keep:low"] || 0} unsure)</span></td></tr>
             <tr><td>Merge into another tag</td><td>{sum("merge")}</td></tr>
+            <tr><td>Split into the tags it combines</td><td>{sum("split")}</td></tr>
             <tr><td>Move to performers</td><td>{sum("traits")}</td></tr>
             <tr><td>Delete (unused)</td><td>{sum("delete")}</td></tr>
             <tr><td>No suggestion</td><td>{sum("leave")}</td></tr>
@@ -349,6 +350,7 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
     else if (e.key === "l") edit(row.id, { action: "leave" });
     else if (e.key === "Backspace" || e.key === "Delete") decide([row.id], () => null);
     else if (e.key === "m") { edit(row.id, { action: "merge" }); setTimeout(() => tableRef.current?.querySelector(`[data-merge="${row.id}"]`)?.focus(), 50); }
+    else if (e.key === "s") { edit(row.id, { action: "split", partIds: decisions[row.id]?.partIds ?? suggestions[row.id]?.partIds ?? [] }); setTimeout(() => tableRef.current?.querySelector(`[data-split="${row.id}"]`)?.focus(), 50); }
     else if (e.key === "p") setTimeout(() => tableRef.current?.querySelector(`[data-parent="${row.id}"]`)?.focus(), 50);
   };
   useEffect(() => {
@@ -401,7 +403,7 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
         }}>
           <option value="">Set ticked to…</option><option value="delete">Delete</option><option value="leave">Leave as it is</option><option value="clear">No decision</option>
         </select>
-        <span className="tgo-muted tgo-keys">Keys: ↑ ↓ move · Enter accept · 1–9, 0 group · M merge · P parent · D delete · L leave · ⌫ undecide</span>
+        <span className="tgo-muted tgo-keys">Keys: ↑ ↓ move · Enter accept · 1–9, 0 group · M merge · S split · P parent · D delete · L leave · ⌫ undecide</span>
       </div>
 
       <div className="tgo-review">
@@ -438,6 +440,7 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
 function suggestionText(s, byId, groupName) {
   if (!s) return "";
   if (s.action === "merge") return `Merge into ${byId.get(s.targetId)?.name ?? s.targetId}`;
+  if (s.action === "split") return `Split into ${(s.partIds || []).map((id) => byId.get(id)?.name ?? id).join(" + ")}`;
   if (s.action === "traits") return `Move to performers (${groupName[s.group] ?? s.group})`;
   if (s.action === "delete") return "Delete";
   if (s.action === "keep") return groupName[s.group] ?? s.group;
@@ -483,7 +486,7 @@ function TagRow({ index, tag, suggestion, decision, problems, focused, onFocus, 
       <td className="tgo-decision">
         {d ? (
           <div className="tgo-edit">
-            <select className={SELECT} value={d.action} onChange={(e) => onEdit({ action: e.target.value })} aria-label="Action">
+            <select className={SELECT} value={d.action} onChange={(e) => onEdit(e.target.value === "split" && !d.partIds ? { action: "split", partIds: suggestion?.partIds ?? [] } : { action: e.target.value })} aria-label="Action">
               {ACTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
             {d.action === "keep" || d.action === "traits" ? (
@@ -492,6 +495,14 @@ function TagRow({ index, tag, suggestion, decision, problems, focused, onFocus, 
               </select>
             ) : null}
             {d.action === "merge" ? <TagPicker value={d.targetId} byId={byId} placeholder="Tag to merge into" onPick={(id) => onEdit({ targetId: id })} data={{ "data-merge": tag.id }} /> : null}
+            {d.action === "split" ? (
+              <div className="tgo-parents">
+                {(d.partIds || []).map((p) => (
+                  <span key={p} className="tgo-chip">{byId.get(p)?.name ?? p} <button type="button" aria-label="Remove part" onClick={() => onEdit({ partIds: d.partIds.filter((x) => x !== p) })}>×</button></span>
+                ))}
+                <TagPicker value={null} byId={byId} placeholder="Add a part" onPick={(id) => id !== tag.id && !(d.partIds || []).includes(id) && onEdit({ partIds: [...(d.partIds || []), id] })} data={{ "data-split": tag.id }} />
+              </div>
+            ) : null}
             {d.action === "traits" ? (
               <select className={SELECT} value={d.traitTarget || "one-female"} onChange={(e) => onEdit({ traitTarget: e.target.value })} aria-label="Which performers">
                 {TRAIT_TARGETS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -546,6 +557,7 @@ function SidePanel({ tag, suggestion, byId, tags }) {
         </>
       ) : null}
       {suggestion?.action === "merge" ? <p className="tgo-small">Merging moves its links to {byId.get(suggestion.targetId)?.name}, and its name becomes an alias there.</p> : null}
+      {suggestion?.action === "split" ? <p className="tgo-small">Splitting puts {(suggestion.partIds || []).map((id) => byId.get(id)?.name).join(" and ")} on its videos, performers and segments, then removes it. On a segment, the part in Acts or Positions becomes its tag and the others become extra tags.</p> : null}
       {alike.length ? (<><div className="tgo-label">Similar names</div><ul className="tgo-small tgo-list">{alike.map((t) => <li key={t.id}>{t.name} <span className="tgo-muted">({t.videos})</span></li>)}</ul></>) : null}
       {children.length ? (<><div className="tgo-label">Its children</div><p className="tgo-small">{children.map((c) => c.name).join(", ")}</p></>) : null}
     </div>
@@ -604,7 +616,7 @@ function ApplyPage({ state, coveGroups, flush, reload, setPage }) {
     <section className="tgo-section">
       <p><b>{describeSteps(steps)}</b></p>
       <p className="tgo-muted">
-        Only tags you decided change. The steps run in this order, through Cove's own tag API. Renamed tags keep their old name as an alias, so searches and Cadence's montage rules still find them. Cove rewrites saved filters that point at merged tags.
+        Only tags you decided change. The steps run in this order, through Cove's own tag API. Renamed tags keep their old name as an alias, so searches and Cadence's montage rules still find them. Cove rewrites saved filters that point at merged tags. A split tag doesn't stay as an alias, so a scraper that brings it back makes a new tag, and the next scan suggests the split again.
       </p>
       {blocked ? (
         <div className="tgo-problems">
@@ -651,6 +663,7 @@ function StepItems({ step, plan }) {
       case "reparent": return `${i.name}: ${i.parentIds.length} parents`;
       case "rename": return `${i.name} → ${i.newName}`;
       case "merge": return `${i.sources.map((s) => s.name).join(", ")} → ${i.name}`;
+      case "split": return `${i.name} → ${i.parts.join(" + ")}${i.segments ? ` (${plural(i.segments, "segment")})` : ""}`;
       case "length": return `${i.name}: ${i.seconds} s`;
       case "traits": return `${i.name} (${plural(i.videos, "video")}) → ${target[i.target]}`;
       case "delete": return i.name;

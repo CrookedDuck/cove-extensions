@@ -5,6 +5,7 @@
 export const ACTIONS = [
   ["keep", "Keep"],
   ["merge", "Merge into"],
+  ["split", "Split into"],
   ["traits", "Move to performers"],
   ["delete", "Delete"],
   ["leave", "Leave as it is"],
@@ -32,6 +33,7 @@ export const TABS = [
   ["review", "Needs a decision"],
   ["suggested", "Suggested"],
   ["merges", "Merges"],
+  ["splits", "Splits"],
   ["traits", "Performer traits"],
   ["delete", "Delete"],
   ["decided", "Decided"],
@@ -39,6 +41,8 @@ export const TABS = [
 ];
 
 export const MAX_DEPTH = 3;
+
+const API = "/api/extensions/io.github.crookedduck.tag-organizer";
 
 export const plural = (n, word, many) => `${Number(n).toLocaleString("en-US")} ${n === 1 ? word : many || word + "s"}`;
 
@@ -50,6 +54,7 @@ export function fromSuggestion(suggestion, tag) {
   const decision = { action: suggestion.action };
   if (suggestion.group) decision.group = suggestion.group;
   if (suggestion.targetId != null) decision.targetId = suggestion.targetId;
+  if (suggestion.partIds) decision.partIds = [...suggestion.partIds];
   if (suggestion.action === "traits") decision.traitTarget = "one-female";
   if (tag && suggestion.action === "keep" && !suggestion.group) decision.action = "leave";
   return decision;
@@ -60,6 +65,7 @@ export function tabOf(tag, suggestion, decision) {
   if (decision) return "decided";
   const s = suggestion || { action: "leave", confidence: "none" };
   if (s.action === "merge") return "merges";
+  if (s.action === "split") return "splits";
   if (s.action === "traits") return "traits";
   if (s.action === "delete") return "delete";
   if (s.confidence === "high" || s.confidence === "medium") return "suggested";
@@ -110,6 +116,16 @@ export function finalTarget(id, decisions) {
   return null;
 }
 
+/** A split's parts as they end up: a part that merges stands for the tag it merges into. */
+export function splitParts(id, decisions) {
+  const out = [];
+  for (const p of decisions[id]?.partIds || []) {
+    const end = decisions[p]?.action === "merge" ? finalTarget(p, decisions) : p;
+    if (end != null && !out.includes(end)) out.push(end);
+  }
+  return out;
+}
+
 const key = (name) => fold(name).replace(/[^\p{L}\p{N}]+/gu, "");
 
 /**
@@ -121,7 +137,7 @@ export function checks(tags, decisions, groups) {
   const add = (id, text) => (problems[id] ||= []).push(text);
   const byId = new Map(tags.map((t) => [t.id, t]));
   const groupKeys = new Set(groups.map((g) => g.key));
-  const merged = (id) => decisions[id]?.action === "merge" || decisions[id]?.action === "delete";
+  const merged = (id) => ["merge", "delete", "split"].includes(decisions[id]?.action);
 
   // A new name may not be a name or alias of another tag that stays (merged and deleted tags give theirs up).
   const taken = new Map();
@@ -149,6 +165,21 @@ export function checks(tags, decisions, groups) {
         const end = finalTarget(id, decisions);
         if (end == null) add(id, "These merges go round in a circle.");
         else if (decisions[end]?.action === "delete") add(id, `It merges into ${byId.get(end)?.name}, which is deleted.`);
+        else if (decisions[end]?.action === "split") add(id, `It merges into ${byId.get(end)?.name}, which is split. Split it too, or merge it elsewhere.`);
+      }
+    }
+    if (decision.action === "split") {
+      const raw = decision.partIds || [];
+      const parts = splitParts(id, decisions);
+      if (raw.some((p) => !byId.has(p))) add(id, "One of its parts no longer exists.");
+      else if (raw.length < 2 || parts.length < 2) add(id, "Pick at least two tags to split it into.");
+      else if (parts.includes(id)) add(id, "A tag can't be split into itself.");
+      else if (raw.some((p) => decisions[p]?.action === "merge" && finalTarget(p, decisions) == null)) add(id, "One of its parts merges in a circle.");
+      for (const p of parts) {
+        if (p === id) continue;
+        const a = decisions[p]?.action;
+        if (a === "delete") add(id, `Its part ${byId.get(p)?.name} is deleted.`);
+        if (a === "split") add(id, `Its part ${byId.get(p)?.name} is split too; pick its parts instead.`);
       }
     }
     if (decision.parentIds) {
@@ -234,6 +265,24 @@ export function buildSteps(plan, tags, coveGroups) {
   }
   steps.push({ kind: "merge", title: "Merge", items: [...merges.values()] });
 
+  // A split puts its parts where the tag was, then merges the tag into its main part, which a segment keeps
+  // as its tag (the first part in Acts, then Positions); the other parts go on the segment as extra tags.
+  const segmentOrder = plan.segmentGroups || [];
+  const splits = [];
+  for (const [tag, d] of decided) {
+    if (d.action !== "split") continue;
+    const parts = splitParts(tag.id, decisions).filter((p) => p !== tag.id && byId.has(p));
+    if (parts.length < 2) continue;
+    const rank = (p) => {
+      const g = decisions[p]?.group;
+      const i = g ? segmentOrder.indexOf(g) : -1;
+      return i < 0 ? segmentOrder.length : i;
+    };
+    const primaryId = [...parts].sort((a, b) => rank(a) - rank(b) || parts.indexOf(a) - parts.indexOf(b))[0];
+    splits.push({ tagId: tag.id, name: tag.name, primaryId, otherIds: parts.filter((p) => p !== primaryId), parts: parts.map((p) => byId.get(p).name), videos: tag.videos, segments: tag.segments });
+  }
+  steps.push({ kind: "split", title: "Split combined tags", items: splits });
+
   const segmentGroups = new Set(plan.segmentGroups || []);
   const lengths = decided
     .filter(([tag, d]) => d.action === "keep" && segmentGroups.has(d.group) && tag.minOccurrenceSec == null && plan.minSegmentSec > 0)
@@ -258,6 +307,7 @@ export function describeSteps(steps) {
   if (n.reparent.length) parts.push(`set the parents of ${plural(n.reparent.length, "tag")}`);
   if (n.rename.length) parts.push(`rename ${plural(n.rename.length, "tag")}`);
   if (n.merge.length) parts.push(`merge ${plural(n.merge.reduce((a, m) => a + m.sources.length, 0), "tag")} into ${n.merge.length}`);
+  if (n.split.length) parts.push(`split ${plural(n.split.length, "tag")} into their parts`);
   if (n.length.length) parts.push(`set a minimum segment length on ${plural(n.length.length, "tag")}`);
   if (n.traits.length) parts.push(`move ${plural(n.traits.length, "trait")} to performers`);
   if (n.delete.length) parts.push(`delete ${plural(n.delete.length, "tag")}`);
@@ -346,7 +396,7 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
       if (stopped()) break;
       const ids = item.sources.map((s) => s.tagId);
       try {
-        const { tags: snaps } = await api("POST", "/api/extensions/io.github.crookedduck.tag-organizer/snapshot", { ids: [...ids, item.targetId] });
+        const { tags: snaps } = await api("POST", `${API}/snapshot`, { ids: [...ids, item.targetId] });
         const target = snaps.find((s) => s.id === item.targetId);
         const sources = snaps.filter((s) => s.id !== item.targetId);
         // Saved before the merge, so Undo can make the merged tags again even if the merge is the last thing that happens.
@@ -356,6 +406,59 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
         await api("POST", "/api/tags/merge", { targetId: item.targetId, sourceIds: ids });
         entry.merged = true;
       } catch (e) { out.problems.push(`${item.sources.map((s) => s.name).join(", ")} into ${item.name}: ${e.message}`); }
+      await tick();
+      await save(record);
+    }
+  } else if (step.kind === "split") {
+    for (const item of step.items) {
+      if (stopped()) break;
+      const partIds = [item.primaryId, ...item.otherIds];
+      try {
+        const { tags: snaps } = await api("POST", `${API}/snapshot`, { ids: [item.tagId, ...partIds] });
+        const source = snaps.find((s) => s.id === item.tagId);
+        const primary = snaps.find((s) => s.id === item.primaryId);
+        if (!source) throw new Error("it no longer exists");
+        if (!primary || snaps.length < partIds.length + 1) throw new Error("one of its parts no longer exists");
+        const { segments } = await api("POST", `${API}/segments`, { ids: [item.tagId] });
+        // Saved before anything changes, so Undo can take back whatever part of the split was done.
+        const entry = { tagId: item.tagId, name: item.name, primaryId: item.primaryId, otherIds: item.otherIds, source, primary, segments, added: {}, segmentsDone: [], merged: false };
+        out.done.push(entry);
+        await save(record);
+
+        for (const other of item.otherIds) {
+          const had = snaps.find((s) => s.id === other);
+          entry.added[other] = {};
+          for (const kind of ["videos", "performers", "images", "galleries"]) {
+            const have = new Set(had[kind]);
+            const ids = source[kind].filter((x) => !have.has(x));
+            entry.added[other][kind] = ids;
+            await bulk(api, kind, ids, other, "add");
+          }
+          await save(record);
+        }
+
+        for (const segment of segments) {
+          const tagId = segment.tagId === item.tagId ? item.primaryId : segment.tagId;
+          const extra = segmentExtras(segment.payload).filter((t) => t !== item.tagId);
+          if (segment.tagId !== item.tagId) extra.push(item.primaryId);
+          extra.push(...item.otherIds);
+          await putSegment(api, segment, tagId, [...new Set(extra)].filter((t) => t !== tagId));
+          entry.segmentsDone.push(segment.id);
+          if (entry.segmentsDone.length % 50 === 0) await save(record);
+        }
+        const other = source.segments.length - segments.filter((s) => s.tagId === item.tagId).length;
+        if (other > 0) out.problems.push(`${item.name}: ${plural(other, "image or audio segment")} get only ${byId(snaps, item.primaryId)}.`);
+        await save(record);
+
+        await api("POST", "/api/tags/merge", { targetId: item.primaryId, sourceIds: [item.tagId] });
+        entry.merged = true;
+        await save(record);
+        // A merge gives the main part the combined tag's names, remote IDs, parents and children; a split doesn't.
+        await api("PUT", `/api/tags/${item.primaryId}`, {
+          aliases: primary.aliases, remoteIds: primary.remoteIds.map((r) => ({ endpoint: r.endpoint, remoteId: r.remoteId })),
+          parentIds: primary.parentIds, childIds: primary.childIds,
+        });
+      } catch (e) { out.problems.push(`${item.name} into ${item.parts.join(", ")}: ${e.message}`); }
       await tick();
       await save(record);
     }
@@ -373,7 +476,7 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
     for (const item of step.items) {
       if (stopped()) break;
       try {
-        const move = await api("POST", "/api/extensions/io.github.crookedduck.tag-organizer/traits", { tagId: item.tagId, target: item.target });
+        const move = await api("POST", `${API}/traits`, { tagId: item.tagId, target: item.target });
         const entry = { tagId: item.tagId, name: item.name, addPerformers: move.addPerformers, removeVideos: [], skippedVideos: move.skippedVideos };
         out.done.push(entry);
         await bulk(api, "performers", move.addPerformers, item.tagId, "add");
@@ -389,7 +492,7 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
     for (const part of chunks(step.items, 50)) {
       if (stopped()) break;
       try {
-        const { tags: snaps } = await api("POST", "/api/extensions/io.github.crookedduck.tag-organizer/snapshot", { ids: part.map((i) => i.tagId) });
+        const { tags: snaps } = await api("POST", `${API}/snapshot`, { ids: part.map((i) => i.tagId) });
         for (const snap of snaps) {
           const used = snap.videos.length + snap.performers.length + snap.images.length + snap.galleries.length + snap.segments.length;
           if (used > 0) { out.problems.push(`${snap.name} is in use again, so it was kept.`); continue; }
@@ -404,6 +507,26 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
     }
   }
   return out;
+}
+
+const byId = (snaps, id) => snaps.find((s) => s.id === id)?.name ?? id;
+
+/** The extra tags a segment carries in payload.secondaryTagIds. */
+export function segmentExtras(payload) {
+  const list = payload && typeof payload === "object" ? payload.secondaryTagIds : null;
+  return Array.isArray(list) ? list.filter((x) => Number.isInteger(x)) : [];
+}
+
+/** Saves a segment through Cove's segment update, which takes every field, with a new tag and extra tags. */
+async function putSegment(api, segment, tagId, extras) {
+  const payload = { ...(segment.payload && typeof segment.payload === "object" ? segment.payload : {}) };
+  if (extras.length) payload.secondaryTagIds = extras;
+  else delete payload.secondaryTagIds;
+  await api("PUT", `/api/videos/${segment.videoId}/segments/${segment.id}`, {
+    startSec: segment.startSec, endSec: segment.endSec ?? null, tagId, kind: segment.kind ?? null, refId: segment.refId ?? null,
+    payload: Object.keys(payload).length ? payload : null, sourceKey: segment.sourceKey, sourceRunId: segment.sourceRunId ?? null,
+    confidence: segment.confidence ?? null, title: segment.title ?? null, colorHint: segment.colorHint ?? null,
+  });
 }
 
 /** Makes a merged or deleted tag again from its snapshot. Returns the new tag's ID. */
@@ -443,6 +566,30 @@ export async function undoRun(record, { api, progress = () => {} }) {
         await attempt(item.name, async () => {
           await bulk(api, "videos", item.removeVideos, item.tagId, "add");
           await bulk(api, "performers", item.addPerformers, item.tagId, "remove");
+        });
+        tick();
+      }
+    } else if (step.kind === "split") {
+      for (const entry of items) {
+        await attempt(entry.name, async () => {
+          let sourceId = entry.tagId;
+          if (entry.merged) {
+            sourceId = await recreate(api, entry.source);
+            for (const kind of ["videos", "performers", "images", "galleries"]) {
+              const before = new Set(entry.primary[kind]);
+              await bulk(api, kind, entry.source[kind], sourceId, "add");
+              await bulk(api, kind, entry.source[kind].filter((x) => !before.has(x)), entry.primaryId, "remove");
+            }
+          }
+          for (const [other, kinds] of Object.entries(entry.added)) {
+            for (const [kind, ids] of Object.entries(kinds)) await bulk(api, kind, ids, Number(other), "remove");
+          }
+          const done = new Set(entry.segmentsDone);
+          const map = (t) => (t === entry.tagId ? sourceId : t);
+          for (const segment of entry.segments) {
+            if (!done.has(segment.id)) continue;
+            await putSegment(api, segment, segment.tagId == null ? null : map(segment.tagId), segmentExtras(segment.payload).map(map));
+          }
         });
         tick();
       }

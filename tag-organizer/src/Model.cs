@@ -28,7 +28,7 @@ public sealed class PlanGroup
 /// <summary>What the user decided for one tag. Only tags with a decision change when the plan is applied.</summary>
 public sealed class Decision
 {
-    /// <summary>keep, merge, traits, delete or leave.</summary>
+    /// <summary>keep, merge, split, traits, delete or leave.</summary>
     public string Action { get; set; } = "keep";
     public string? Group { get; set; }
     /// <summary>The tag's parents after Apply. Null keeps the parents it has.</summary>
@@ -36,6 +36,8 @@ public sealed class Decision
     /// <summary>For merge: the tag that survives.</summary>
     public int? TargetId { get; set; }
     public string? NewName { get; set; }
+    /// <summary>For split: the tags that replace it ("Reverse Cowgirl Anal" → Reverse Cowgirl, Anal).</summary>
+    public List<int>? PartIds { get; set; }
     /// <summary>For traits: which of the video's performers get the tag (all, female, male, single).</summary>
     public string? TraitTarget { get; set; }
 }
@@ -119,13 +121,15 @@ public sealed class Plan
         }
         if (MinSegmentSec < 0 || MinSegmentSec > 3600)
             return "The minimum segment length must be between 0 and 3600 seconds.";
-        var actions = new HashSet<string> { "keep", "merge", "traits", "delete", "leave" };
+        var actions = new HashSet<string> { "keep", "merge", "split", "traits", "delete", "leave" };
         foreach (var (id, decision) in Decisions)
         {
             if (!actions.Contains(decision.Action))
                 return $"Tag {id} has an unknown action {decision.Action}.";
             if (decision.Group is { } g && !keys.Contains(g))
                 return $"Tag {id} is put in a group that isn't in the plan.";
+            if (decision.Action == "split" && decision.PartIds is { Count: > 50 })
+                return $"Tag {id} is split into too many tags.";
         }
         return null;
     }
@@ -163,7 +167,7 @@ public sealed record TagRow
 public sealed record Example(int Id, string Title);
 
 /// <summary>What the rules suggest for one tag, and why.</summary>
-public sealed record Suggestion(string Action, string? Group, int? TargetId, string Confidence, string Reason);
+public sealed record Suggestion(string Action, string? Group, int? TargetId, string Confidence, string Reason, List<int>? PartIds = null);
 
 /// <summary>A StashDB tag: its ID, name, aliases and category.</summary>
 public sealed record StashTag(string Id, string Name, List<string> Aliases, string? Category, string? Description);

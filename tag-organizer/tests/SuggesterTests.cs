@@ -5,7 +5,7 @@ using Xunit;
 
 public class SuggesterTests
 {
-    private static TagRow Tag(int id, string name, int videos = 5, string source = "own", string? stashId = null,
+    internal static TagRow Tag(int id, string name, int videos = 5, string source = "own", string? stashId = null,
         string? category = null, List<string>? aliases = null, List<int>? parents = null, int? groupId = null, string? groupName = null)
         => new()
         {
@@ -13,9 +13,9 @@ public class SuggesterTests
             Aliases = aliases ?? [], ParentIds = parents ?? [], GroupId = groupId, GroupName = groupName,
         };
 
-    private static Dictionary<int, Suggestion> Run(params TagRow[] rows) => Run(new Plan { Groups = Defaults.Groups() }, null, rows);
+    internal static Dictionary<int, Suggestion> Run(params TagRow[] rows) => Run(new Plan { Groups = Defaults.Groups() }, null, rows);
 
-    private static Dictionary<int, Suggestion> Run(Plan plan, StashCache? stash, params TagRow[] rows)
+    internal static Dictionary<int, Suggestion> Run(Plan plan, StashCache? stash, params TagRow[] rows)
         => Suggester.Suggest(rows, plan, stash);
 
     [Fact]
@@ -222,4 +222,50 @@ public class StashTests
     [InlineData("https://fansdb.cc/graphql", false)]
     [InlineData("not a url", false)]
     public void Recognises_stashdb(string endpoint, bool expected) => Assert.Equal(expected, StashDbClient.IsStashDb(endpoint));
+}
+
+public class SplitTests
+{
+    private static TagRow Tag(int id, string name, int videos = 5, string? stashId = null, string? category = null)
+        => SuggesterTests.Tag(id, name, videos, stashId: stashId, category: category);
+
+    private static Dictionary<int, Suggestion> Run(params TagRow[] rows) => SuggesterTests.Run(rows);
+
+    [Fact]
+    public void A_tag_made_of_two_tags_is_split_longest_part_first()
+    {
+        var s = Run(Tag(1, "Reverse Cowgirl Anal"), Tag(2, "Reverse Cowgirl"), Tag(3, "Cowgirl"), Tag(4, "Anal"), Tag(5, "Shower Sex"), Tag(6, "Shower"));
+        Assert.Equal("split", s[1].Action);
+        Assert.Equal([2, 4], s[1].PartIds);
+        Assert.Equal(Suggester.Medium, s[1].Confidence);
+        // "Sex" is a filler word, so Shower Sex is just Shower: one part, nothing to split.
+        Assert.NotEqual("split", s[5].Action);
+        // A part of a tag isn't split into its own smaller parts unless they cover every word.
+        Assert.NotEqual("split", s[2].Action);
+    }
+
+    [Fact]
+    public void Split_parts_follow_their_merges_and_unsure_when_same_group_or_stashdb()
+    {
+        var s = Run(Tag(1, "Doggy Anal"), Tag(2, "Doggy", videos: 1), Tag(3, "doggy", videos: 50), Tag(4, "Anal"));
+        Assert.Equal("split", s[1].Action);
+        Assert.Equal([3, 4], s[1].PartIds);
+
+        var same = Run(Tag(1, "Blonde Teen"), Tag(2, "Blonde"), Tag(3, "Teen"));
+        Assert.Equal("split", same[1].Action);
+        Assert.Equal(Suggester.Low, same[1].Confidence);
+
+        var stash = Run(Tag(1, "Anal Creampie", stashId: "x", category: "Action"), Tag(2, "Anal"), Tag(3, "Creampie"));
+        Assert.Equal("split", stash[1].Action);
+        Assert.Equal(Suggester.Low, stash[1].Confidence);
+    }
+
+    [Fact]
+    public void Plans_accept_the_split_action()
+    {
+        var plan = new Plan { Groups = Defaults.Groups(), Decisions = { [1] = new Decision { Action = "split", PartIds = [2, 3] } } };
+        Assert.Null(plan.Check());
+        var back = Plan.Parse(JsonSerializer.Serialize(plan, Json.Options));
+        Assert.Equal([2, 3], back.Decisions[1].PartIds);
+    }
 }

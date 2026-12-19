@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSteps, checks, describeSteps, finalTarget, fromSuggestion, matches, runStep, tabOf, undoRun } from "../src/logic.js";
+import { buildSteps, checks, splitParts, describeSteps, finalTarget, fromSuggestion, matches, runStep, tabOf, undoRun } from "../src/logic.js";
 
 const groups = [{ key: "acts", name: "Acts" }, { key: "location", name: "Location" }, { key: "traits", name: "Performer traits" }];
 const T = (id, name, extra = {}) => ({ id, name, aliases: [], parentIds: [], videos: 1, segments: 0, performers: 0, images: 0, galleries: 0, groupId: null, ...extra });
@@ -68,7 +68,7 @@ test("steps reuse Cove groups by name and only touch decided tags", () => {
 
 // A small Cove: tags, groups, and tag links on videos and performers, with the calls the page makes.
 function fakeCove() {
-  const db = { tags: new Map(), groups: new Map(), videos: new Map(), performers: new Map(), images: new Map(), galleries: new Map(), next: 100 };
+  const db = { tags: new Map(), groups: new Map(), videos: new Map(), performers: new Map(), images: new Map(), galleries: new Map(), segments: new Map(), next: 100 };
   const tag = (id, name, extra = {}) => db.tags.set(id, { id, name, aliases: [], parentIds: [], childIds: [], groupId: null, remoteIds: [], minOccurrenceSec: null, description: null, ...extra });
   const link = (kind, host, tagId) => { if (!db[kind].has(host)) db[kind].set(host, new Set()); db[kind].get(host).add(tagId); };
   const linked = (kind, tagId) => [...db[kind]].filter(([, s]) => s.has(tagId)).map(([h]) => h);
@@ -91,6 +91,7 @@ function fakeCove() {
         }
         if (body.aliases) t.aliases = body.aliases;
         if (body.parentIds) t.parentIds = body.parentIds;
+        if (body.childIds) t.childIds = body.childIds;
         if (body.remoteIds) t.remoteIds = body.remoteIds;
         if (body.clearFields?.includes("minOccurrenceSec")) t.minOccurrenceSec = null;
         return { ...t };
@@ -107,6 +108,10 @@ function fakeCove() {
         target.aliases.push(s.name, ...s.aliases);
         target.remoteIds.push(...s.remoteIds);
         for (const kind of ["videos", "performers", "images", "galleries"]) for (const h of linked(kind, sid)) { db[kind].get(h).delete(sid); db[kind].get(h).add(body.targetId); }
+        for (const seg of db.segments.values()) {
+          if (seg.tagId === sid) seg.tagId = body.targetId;
+          if (seg.payload?.secondaryTagIds) seg.payload.secondaryTagIds = seg.payload.secondaryTagIds.map((x) => (x === sid ? body.targetId : x));
+        }
         db.tags.delete(sid);
       }
       return {};
@@ -116,7 +121,17 @@ function fakeCove() {
       return {};
     }
     if (path.endsWith("/snapshot")) {
-      return { tags: body.ids.filter((id) => db.tags.has(id)).map((id) => { const t = db.tags.get(id); return { ...t, aliases: [...t.aliases], remoteIds: [...t.remoteIds], videos: linked("videos", id), performers: linked("performers", id), images: [], galleries: [], segments: [] }; }) };
+      return { tags: body.ids.filter((id) => db.tags.has(id)).map((id) => { const t = db.tags.get(id); return { ...t, aliases: [...t.aliases], remoteIds: [...t.remoteIds], videos: linked("videos", id), performers: linked("performers", id), images: [], galleries: [], segments: [...db.segments.values()].filter((g) => g.tagId === id).map((g) => g.id) }; }) };
+    }
+    if (path.endsWith("/segments") && method === "POST") {
+      const ids = new Set(body.ids);
+      return { segments: [...db.segments.values()].filter((g) => ids.has(g.tagId) || (g.payload?.secondaryTagIds || []).some((x) => ids.has(x))).map((g) => structuredClone(g)) };
+    }
+    if (method === "PUT" && (m = path.match(/^\/api\/videos\/(\d+)\/segments\/(\d+)$/))) {
+      const seg = db.segments.get(+m[2]);
+      if (!seg || seg.videoId !== +m[1]) throw new Error("no such segment");
+      Object.assign(seg, { tagId: body.tagId, payload: body.payload == null ? null : structuredClone(body.payload), startSec: body.startSec, sourceKey: body.sourceKey });
+      return {};
     }
     if (path.endsWith("/traits")) {
       const videos = linked("videos", body.tagId);
@@ -185,4 +200,60 @@ test("apply then undo puts the library back", async () => {
   assert.equal(cove.db.tags.get(5).name, "Kissing");
   assert.equal(cove.db.tags.get(1).minOccurrenceSec, null);
   assert.equal(picture().replace('[50,[]]', '').replace(/,\]/g, ']'), before);
+});
+
+test("a split puts the parts on the tag's videos and segments, and undo takes it back", async () => {
+  const cove = fakeCove();
+  cove.tag(1, "Reverse Cowgirl Anal", { aliases: ["RCA"], remoteIds: [{ endpoint: "https://stashdb.org/graphql", remoteId: "rca" }] });
+  cove.tag(2, "Reverse Cowgirl");
+  cove.tag(3, "Anal");
+  cove.tag(4, "Shower");
+  cove.link("videos", 10, 1); cove.link("videos", 11, 1); cove.link("videos", 11, 3); cove.link("videos", 12, 2);
+  cove.db.segments.set(500, { id: 500, videoId: 10, startSec: 5, tagId: 1, payload: null, sourceKey: "user" });
+  cove.db.segments.set(501, { id: 501, videoId: 11, startSec: 9, tagId: 4, payload: { secondaryTagIds: [1], note: "x" }, sourceKey: "cadence" });
+  const tags = [...cove.db.tags.values()].map((t) => ({ ...t, videos: cove.linked("videos", t.id).length, segments: 0, performers: 0, images: 0, galleries: 0 }));
+  // Anal is listed first, but Reverse Cowgirl is in Positions, a segment group, so segments keep it as their tag.
+  const plan = {
+    groups: [{ key: "acts", name: "Acts" }, { key: "positions", name: "Positions" }], segmentGroups: ["positions"], minSegmentSec: 0,
+    decisions: { 1: { action: "split", partIds: [3, 2] }, 2: { action: "keep", group: "positions" } },
+  };
+  assert.deepEqual(checks(tags, plan.decisions, plan.groups), {});
+  const steps = buildSteps(plan, tags, []);
+  const split = steps.find((s) => s.kind === "split").items;
+  assert.deepEqual(split.map((i) => [i.tagId, i.primaryId, i.otherIds]), [[1, 2, [3]]]);
+  assert.match(describeSteps(steps), /split 1 tag into their parts/);
+
+  const snapshot = JSON.stringify([[...cove.db.videos].map(([h, s]) => [h, [...s].sort()]), [...cove.db.segments.values()]]);
+  const record = { id: "r2", steps: [] };
+  const groupIds = {};
+  for (const step of steps) await runStep(step, { api: cove.api, record, save: async () => {}, groupIds });
+  assert.deepEqual(record.steps.flatMap((s) => s.problems), []);
+  assert.equal(cove.db.tags.has(1), false);
+  assert.deepEqual(cove.linked("videos", 2).sort(), [10, 11, 12]);
+  assert.deepEqual(cove.linked("videos", 3).sort(), [10, 11]);
+  assert.deepEqual(cove.db.segments.get(500), { id: 500, videoId: 10, startSec: 5, tagId: 2, payload: { secondaryTagIds: [3] }, sourceKey: "user" });
+  assert.deepEqual(cove.db.segments.get(501).payload, { secondaryTagIds: [2, 3], note: "x" });
+  // The combined name and its StashDB ID don't stay on Reverse Cowgirl.
+  assert.deepEqual(cove.db.tags.get(2).aliases, []);
+  assert.deepEqual(cove.db.tags.get(2).remoteIds, []);
+
+  assert.deepEqual(await undoRun(record, { api: cove.api }), []);
+  const back = [...cove.db.tags.values()].find((t) => t.name === "Reverse Cowgirl Anal");
+  assert.deepEqual(back.aliases, ["RCA"]);
+  assert.deepEqual(back.remoteIds, [{ endpoint: "https://stashdb.org/graphql", remoteId: "rca" }]);
+  const again = JSON.stringify([[...cove.db.videos].map(([h, s]) => [h, [...s].map((t) => (t === back.id ? 1 : t)).sort()]), [...cove.db.segments.values()].map((g) => ({
+    ...g, tagId: g.tagId === back.id ? 1 : g.tagId, payload: g.payload && { ...g.payload, secondaryTagIds: g.payload.secondaryTagIds?.map((t) => (t === back.id ? 1 : t)) },
+  }))]);
+  assert.equal(again, snapshot);
+});
+
+test("split checks: parts follow merges, and a merge into a split tag is refused", () => {
+  const tags = [T(1, "Doggy Anal"), T(2, "Doggy"), T(3, "Doggystyle"), T(4, "Anal"), T(5, "doggy anal")];
+  const decisions = { 1: { action: "split", partIds: [2, 4] }, 2: { action: "merge", targetId: 3 }, 5: { action: "merge", targetId: 1 } };
+  assert.deepEqual(splitParts(1, decisions), [3, 4]);
+  const problems = checks(tags, decisions, groups);
+  assert.equal(problems[1], undefined);
+  assert.match(problems[5][0], /which is split/);
+  assert.match(checks(tags, { 1: { action: "split", partIds: [4] } }, groups)[1][0], /at least two/);
+  assert.match(checks(tags, { 1: { action: "split", partIds: [2, 4] }, 4: { action: "delete" } }, groups)[1][0], /Anal is deleted/);
 });
