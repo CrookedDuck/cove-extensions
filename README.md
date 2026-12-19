@@ -213,3 +213,27 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `ai-server-setup/artifacts/AiServerSetup.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. The zip ships SSH.NET and BouncyCastle, so Cove needs no `ssh` program. Tests: `dotnet test ai-server-setup/tests`, `npm test --prefix ai-server-setup/frontend` and `python3 -m unittest discover -s ai-server-setup/tests -p 'test_*.py'`. The scripts the rented machine runs are in `ai-server-setup/remote/`. `COVE_VAST_API_URL` points the extension at another vast.ai API address, for testing against a stand-in.
+
+## Tag Organizer
+
+**Tag Organizer** sorts your tags into groups such as Acts, Positions, Location and Music, merges spellings of the same tag, and moves lasting performer traits (tattoos, hair colour) from videos to their performers. Open **Settings → Extensions → Tag Organizer** (`/settings/tag-organizer`). Nothing changes in Cove until you apply, and every run can be undone.
+
+The page has five steps:
+
+1. **Groups.** The groups your tags go into, in the order Cove shows them on a video: Acts, Positions, Finish, Cast, Location, Scenario, Wardrobe, Fetish, Style, Camera, Music, Performer traits and Library to start with. Rename, reorder, recolour, add or remove them. Each has a keyword list that suggests it for tags whose name contains a keyword. A group can reuse a tag group Cove already has (one with the same name is reused on its own). Tick **Act timing** on groups whose tags come from timed segments (Acts and Positions): those tags get a minimum segment length (20 seconds by default), so a video counts as tagged with an act only once its segments of it last that long. The **StashDB categories** table says which group each StashDB category goes to.
+2. **Scan.** Reads every tag with its aliases, group, parents, uses and StashDB tag. StashDB's tags and categories are read once (about 30 requests, with the StashDB address and key set under **Settings → Metadata servers**) and kept for a day. Each tag is marked **StashDB** (it has a StashDB remote ID), **Scraper** (its links came from scrapers) or **Own**.
+3. **Review.** One row per tag with a suggestion, its reason and how sure it is. The rules, in order: unused tags are deleted; a tag spelled like a bigger one once case, spaces, dashes, accents and `Category:` or `AI:` prefixes are ignored is merged into it (the one linked to StashDB first); a name StashDB lists as an alias of a tag you have is merged into that tag; otherwise the tag goes to a group from its Cove group, its StashDB category, its parent's group or a keyword. A trait-group tag on videos is suggested to move to performers. Scraper tags on three items or fewer are marked unsure. Tabs split the rows (Needs a decision, Suggested, Merges, Performer traits, Delete, Decided), filters narrow them by name or alias, source, uses, group and confidence, and the side panel shows example videos and similar names. **Accept** takes a suggestion; tick rows to accept many or to put them in a group at once. Keys: ↑ ↓ move, Enter accepts, 1–9 and 0 pick a group, M merge, P parent, D delete, L leave, Backspace takes the decision back. Decisions are saved as you go. Only tags with a decision change.
+4. **Preview and apply.** What will happen, step by step, with counts and the rows of each step. Problems block Apply: a new name another tag already has, parents that go round in a circle or more than three levels deep, a merge into a tag that is deleted. The steps run in this order, all at once or one at a time, with a progress bar and Stop: create the groups, set groups, set parents, rename (the old name stays as an alias, so searches and Cadence's montage rules still find it), merge (Cove moves the links, keeps the merged names as aliases and rewrites saved filters), minimum segment length, move performer traits, delete unused tags. Performer traits go to the woman of each video by default when there is exactly one, so a video with two women keeps the tag; you can pick the man, every female or male performer, everyone, or only videos with one performer instead.
+5. **History.** The last 20 runs. **Undo** takes back the newest run: groups, parents, names, aliases, segment lengths and trait moves go back, and merged and deleted tags are made again from a record taken just before, with their aliases, parents, group and remote IDs, and put back on their videos, performers, images and galleries. Segments that moved to the surviving tag in a merge stay there, and links added after the run stay.
+
+Changes go through Cove's own tag, video and performer API, as you, so Cove's checks apply. The server side reads tags straight from Cove's database and keeps the plan and the history.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./tag-organizer/package.sh
+```
+
+Upload `tag-organizer/artifacts/TagOrganizer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test tag-organizer/tests` and `npm test --prefix tag-organizer/frontend`.

@@ -1,0 +1,208 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using TagOrganizer;
+using Xunit;
+
+public class SuggesterTests
+{
+    private static TagRow Tag(int id, string name, int videos = 5, string source = "own", string? stashId = null,
+        string? category = null, List<string>? aliases = null, List<int>? parents = null, int? groupId = null, string? groupName = null)
+        => new()
+        {
+            Id = id, Name = name, Videos = videos, Source = source, StashId = stashId, StashCategory = category,
+            Aliases = aliases ?? [], ParentIds = parents ?? [], GroupId = groupId, GroupName = groupName,
+        };
+
+    private static Dictionary<int, Suggestion> Run(params TagRow[] rows) => Run(new Plan { Groups = Defaults.Groups() }, null, rows);
+
+    private static Dictionary<int, Suggestion> Run(Plan plan, StashCache? stash, params TagRow[] rows)
+        => Suggester.Suggest(rows, plan, stash);
+
+    [Fact]
+    public void Unused_tags_are_deleted()
+    {
+        var s = Run(Tag(1, "Old", videos: 0));
+        Assert.Equal("delete", s[1].Action);
+        Assert.Equal(Suggester.High, s[1].Confidence);
+    }
+
+    [Fact]
+    public void Spellings_merge_into_the_stashdb_tag_then_the_most_used()
+    {
+        var s = Run(Tag(1, "Doggystyle", videos: 10, stashId: "abc", category: "Position"),
+            Tag(2, "Doggy-Style", videos: 90), Tag(3, "Position: doggystyle", videos: 1));
+        Assert.Equal("keep", s[1].Action);
+        Assert.Equal("positions", s[1].Group);
+        Assert.Equal(("merge", 1), (s[2].Action, s[2].TargetId));
+        Assert.Equal(("merge", 1), (s[3].Action, s[3].TargetId));
+    }
+
+    [Fact]
+    public void A_stashdb_alias_merges_into_the_tag_linked_to_it()
+    {
+        var stash = new StashCache { Tags = [new StashTag("abc", "Cowgirl", ["Riding", "Girl on top"], "Position", null)] };
+        var s = Run(new Plan { Groups = Defaults.Groups() }, stash, Tag(1, "Cowgirl", stashId: "abc", category: "Position"), Tag(2, "girl on top"));
+        Assert.Equal(("merge", 1), (s[2].Action, s[2].TargetId));
+    }
+
+    [Fact]
+    public void Stashdb_categories_map_to_groups_and_the_map_wins()
+    {
+        var plan = new Plan { Groups = Defaults.Groups() };
+        Assert.Equal("location", Run(plan, null, Tag(1, "Kitchen", stashId: "x", category: "Location"))[1].Group);
+        plan.CategoryMap["Location"] = "scenario";
+        Assert.Equal("scenario", Run(plan, null, Tag(1, "Kitchen", stashId: "x", category: "Location"))[1].Group);
+    }
+
+    [Fact]
+    public void Existing_cove_groups_with_the_same_name_are_kept()
+    {
+        var s = Run(Tag(1, "Somewhere", groupId: 7, groupName: "location"));
+        Assert.Equal(("location", Suggester.High), (s[1].Group, s[1].Confidence));
+    }
+
+    [Fact]
+    public void Children_follow_their_parent()
+    {
+        var s = Run(Tag(1, "Water", stashId: "w", category: "Location"), Tag(2, "Lakeside", parents: [1]));
+        Assert.Equal(("location", Suggester.Medium), (s[2].Group, s[2].Confidence));
+    }
+
+    [Fact]
+    public void Keywords_match_words_and_run_together_names()
+    {
+        Assert.Equal("location", Run(Tag(1, "Hotel Room"))[1].Group);
+        Assert.Equal("positions", Run(Tag(1, "reversecowgirl"))[1].Group);
+        Assert.Equal("acts", Run(Tag(1, "Sloppy Blowjob"))[1].Group);
+        Assert.Equal("music", Run(Tag(1, "PMV"))[1].Group);
+        Assert.Equal("music", Run(Tag(1, "Hip-Hop"))[1].Group);
+        // "car" is short, so it only matches a whole word, not "Scarf".
+        Assert.NotEqual("location", Run(Tag(1, "Scarf"))[1].Group);
+    }
+
+    [Fact]
+    public void Nothing_fits_leaves_the_tag()
+    {
+        var s = Run(Tag(1, "Zzyzx"));
+        Assert.Equal(("leave", Suggester.None), (s[1].Action, s[1].Confidence));
+    }
+
+    [Fact]
+    public void Traits_on_videos_move_to_performers()
+    {
+        var s = Run(Tag(1, "Tattoos", videos: 40));
+        Assert.Equal(("traits", "traits"), (s[1].Action, s[1].Group));
+        var onPerformersOnly = Run(new TagRow { Id = 2, Name = "Tattoos", Performers = 4 });
+        Assert.Equal("keep", onPerformersOnly[2].Action);
+    }
+
+    [Fact]
+    public void Scraper_tags_on_few_videos_are_low_confidence()
+    {
+        var s = Run(Tag(1, "Hotel Room", videos: 2, source: "scraper"));
+        Assert.Equal(Suggester.Low, s[1].Confidence);
+    }
+
+    [Theory]
+    [InlineData("Position: Doggy-Style", "doggystyle")]
+    [InlineData("AI: Blowjob", "blowjob")]
+    [InlineData("Café Sex", "cafesex")]
+    public void Keys_ignore_prefixes_case_and_accents(string name, string key) => Assert.Equal(key, Text.Key(name));
+
+    [Theory]
+    [InlineData("Position", null, "positions")]
+    [InlineData("Clothing", "SCENE", "wardrobe")]
+    [InlineData("Hair Color", "PEOPLE", "traits")]
+    [InlineData("Something", "ACTION", "acts")]
+    [InlineData("Music Genre", "SCENE", "music")]
+    [InlineData("Weird", null, null)]
+    public void Categories_have_a_default_group(string name, string? group, string? expected)
+        => Assert.Equal(expected, Defaults.GroupForCategory(new StashCategory("1", name, group), Defaults.Groups()));
+}
+
+public class PlanTests
+{
+    [Fact]
+    public void A_new_plan_starts_with_the_default_groups()
+    {
+        var plan = Plan.Parse(null);
+        Assert.Equal(13, plan.Groups.Count);
+        Assert.Null(plan.Check());
+    }
+
+    [Fact]
+    public void Decisions_round_trip_and_are_checked()
+    {
+        var plan = Plan.Parse(null);
+        plan.Decisions[5] = new Decision { Action = "keep", Group = "acts" };
+        var back = Plan.Parse(JsonSerializer.Serialize(plan, Json.Options));
+        Assert.Equal("acts", back.Decisions[5].Group);
+        back.Decisions[6] = new Decision { Action = "keep", Group = "nope" };
+        Assert.NotNull(back.Check());
+    }
+
+    [Fact]
+    public void Group_names_must_be_unique()
+    {
+        var plan = Plan.Parse(null);
+        plan.Groups[1].Name = "acts";
+        Assert.NotNull(plan.Check());
+    }
+}
+
+public class TraitTests
+{
+    private static Traits.VideoCast V(int id, params (int, string?)[] cast) => new(id, cast.ToList());
+
+    [Fact]
+    public void Female_target_skips_videos_without_a_female_performer()
+    {
+        var move = Traits.Plan(1, "female", [V(10, (1, "Female"), (2, "Male")), V(11, (2, "Male"))], new HashSet<int>());
+        Assert.Equal([1], move.AddPerformers);
+        Assert.Equal([10], move.RemoveVideos);
+        Assert.Equal(1, move.SkippedVideos);
+    }
+
+    [Fact]
+    public void One_female_target_skips_videos_with_two_women()
+    {
+        var move = Traits.Plan(1, "one-female", [V(10, (1, "Female"), (2, "Male")), V(11, (1, "Female"), (3, "Female"))], new HashSet<int>());
+        Assert.Equal([1], move.AddPerformers);
+        Assert.Equal([10], move.RemoveVideos);
+        Assert.Equal(1, move.SkippedVideos);
+    }
+
+    [Fact]
+    public void Single_target_only_takes_videos_with_one_performer_and_skips_tagged_performers()
+    {
+        var move = Traits.Plan(1, "single", [V(10, (1, null)), V(11, (1, null), (2, null)), V(12, (3, null))], new HashSet<int> { 3 });
+        Assert.Equal([1], move.AddPerformers);
+        Assert.Equal([10, 12], move.RemoveVideos);
+        Assert.Equal(1, move.SkippedVideos);
+    }
+}
+
+public class RunStoreTests
+{
+    [Fact]
+    public void Saving_a_run_again_replaces_it_and_only_twenty_are_kept()
+    {
+        var runs = new JsonArray();
+        for (var i = 0; i < 25; i++)
+            RunStore.Save(runs, new JsonObject { ["id"] = $"r{i}" });
+        Assert.Equal(20, runs.Count);
+        RunStore.Save(runs, new JsonObject { ["id"] = "r24", ["done"] = true });
+        Assert.Equal(20, runs.Count);
+        Assert.True(runs[^1]!["done"]!.GetValue<bool>());
+    }
+}
+
+public class StashTests
+{
+    [Theory]
+    [InlineData("https://stashdb.org/graphql", true)]
+    [InlineData("https://www.stashdb.org/graphql", true)]
+    [InlineData("https://fansdb.cc/graphql", false)]
+    [InlineData("not a url", false)]
+    public void Recognises_stashdb(string endpoint, bool expected) => Assert.Equal(expected, StashDbClient.IsStashDb(endpoint));
+}
