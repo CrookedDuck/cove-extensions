@@ -145,6 +145,20 @@ public class PlanTests
     }
 
     [Fact]
+    public void Saved_plans_get_new_default_groups_unless_removed()
+    {
+        var plan = Plan.Parse(null);
+        plan.Groups.RemoveAll(g => g.Key == "accessories");
+        var back = Plan.Parse(JsonSerializer.Serialize(plan, Json.Options));
+        var keys = back.Groups.Select(g => g.Key).ToList();
+        Assert.Equal(keys.IndexOf("wardrobe") + 1, keys.IndexOf("accessories"));
+
+        back.Groups.RemoveAll(g => g.Key == "accessories");
+        back.RemovedGroups.Add("accessories");
+        Assert.DoesNotContain(Plan.Parse(JsonSerializer.Serialize(back, Json.Options)).Groups, g => g.Key == "accessories");
+    }
+
+    [Fact]
     public void Group_names_must_be_unique()
     {
         var plan = Plan.Parse(null);
