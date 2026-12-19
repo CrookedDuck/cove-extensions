@@ -23,6 +23,22 @@ public static partial class Text
         => NotAlnum().Split(RemoveAccents(name ?? "").ToLowerInvariant())
             .Where(w => w.Length > 0).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>The words that say what a tag is, without a "Category:" prefix and filler words
+    /// ("Reverse Cowgirl Sex in the Shower" → reverse, cowgirl, shower).</summary>
+    public static HashSet<string> Content(string? name)
+    {
+        var tail = (name ?? "").Trim();
+        var colon = tail.LastIndexOf(':');
+        if (colon >= 0 && colon < tail.Length - 1)
+            tail = tail[(colon + 1)..];
+        return Words(tail).Where(w => !Filler.Contains(w)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static readonly HashSet<string> Filler = new(StringComparer.Ordinal)
+    {
+        "a", "an", "and", "the", "of", "in", "on", "with", "to", "at", "for", "from", "by", "while", "during", "n", "sex",
+    };
+
     private static string RemoveAccents(string text)
     {
         var decomposed = text.Normalize(NormalizationForm.FormD);
@@ -90,6 +106,7 @@ public static class Suggester
         var result = new Dictionary<int, Suggestion>();
         foreach (var row in rows)
             result[row.Id] = SuggestOne(row);
+        SuggestSplits(rows, result, groupName);
         return result;
 
         Suggestion SuggestOne(TagRow row)
@@ -131,6 +148,66 @@ public static class Suggester
                     reason + $" A lasting trait on {Plural(row.Videos, "video")}: move it to their performers.");
 
             return new("keep", group, null, confidence, reason);
+        }
+    }
+
+    /// <summary>
+    /// A tag whose words are all made of other tags ("Reverse Cowgirl Anal" = Reverse Cowgirl + Anal) is
+    /// suggested to split into them. Longer parts are taken first, parts may not share a word, and a part
+    /// that merges into another tag is replaced by that tag. Tags suggested to merge or delete are left alone.
+    /// </summary>
+    private static void SuggestSplits(IReadOnlyList<TagRow> rows, Dictionary<int, Suggestion> result, Dictionary<string, string> groupName)
+    {
+        var byId = rows.ToDictionary(r => r.Id);
+        var content = rows.ToDictionary(r => r.Id, r => Text.Content(r.Name));
+        var index = new Dictionary<string, List<TagRow>>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (row.Uses == 0 && row.StashId is null || content[row.Id].Count is 0 or > 3 || result[row.Id].Action == "delete")
+                continue;
+            foreach (var word in content[row.Id])
+                (index.TryGetValue(word, out var list) ? list : index[word] = []).Add(row);
+        }
+
+        foreach (var row in rows)
+        {
+            var current = result[row.Id];
+            var need = content[row.Id];
+            if (current.Action is "merge" or "delete" || need.Count < 2)
+                continue;
+            var candidates = need.SelectMany(w => index.GetValueOrDefault(w) ?? [])
+                .Where(c => c.Id != row.Id && content[c.Id].Count < need.Count && content[c.Id].IsSubsetOf(need))
+                .DistinctBy(c => c.Id)
+                .OrderByDescending(c => content[c.Id].Count).ThenByDescending(c => c.StashId is not null).ThenByDescending(c => c.Uses).ThenBy(c => c.Id);
+            var covered = new HashSet<string>(StringComparer.Ordinal);
+            var parts = new List<TagRow>();
+            foreach (var candidate in candidates)
+            {
+                if (content[candidate.Id].Overlaps(covered))
+                    continue;
+                var part = result[candidate.Id] is { Action: "merge", TargetId: { } t } && byId.TryGetValue(t, out var target) ? target : candidate;
+                if (part.Id == row.Id || parts.Any(p => p.Id == part.Id))
+                    continue;
+                covered.UnionWith(content[candidate.Id]);
+                parts.Add(part);
+            }
+            if (parts.Count < 2 || !covered.SetEquals(need))
+                continue;
+
+            var groups = parts.Select(p => result[p.Id].Group).Where(g => g is not null).Distinct().ToList();
+            var names = string.Join(" and ", parts.Select(p => p.Name));
+            var confidence = Medium;
+            var reason = $"Its words are the tags {names}";
+            if (groups.Count >= 2)
+                reason += $" ({string.Join(", ", groups.Select(g => groupName.GetValueOrDefault(g!) ?? g))}).";
+            else
+            {
+                confidence = Low;
+                reason += ", but they aren't in different groups.";
+            }
+            if (row.StashId is not null)
+                (confidence, reason) = (Low, reason + " StashDB has it as one tag.");
+            result[row.Id] = new("split", null, null, confidence, reason, parts.Select(p => p.Id).ToList());
         }
     }
 
