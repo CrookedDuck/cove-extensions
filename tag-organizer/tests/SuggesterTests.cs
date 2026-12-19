@@ -75,6 +75,8 @@ public class SuggesterTests
         Assert.Equal("positions", Run(Tag(1, "reversecowgirl"))[1].Group);
         Assert.Equal("acts", Run(Tag(1, "Sloppy Blowjob"))[1].Group);
         Assert.Equal("music", Run(Tag(1, "PMV"))[1].Group);
+        Assert.Equal("accessories", Run(Tag(1, "Glasses"))[1].Group);
+        Assert.Equal("accessories", Run(Tag(1, "Spiked Collar"))[1].Group);
         Assert.Equal("music", Run(Tag(1, "Hip-Hop"))[1].Group);
         // "car" is short, so it only matches a whole word, not "Scarf".
         Assert.NotEqual("location", Run(Tag(1, "Scarf"))[1].Group);
@@ -115,6 +117,7 @@ public class SuggesterTests
     [InlineData("Hair Color", "PEOPLE", "traits")]
     [InlineData("Something", "ACTION", "acts")]
     [InlineData("Music Genre", "SCENE", "music")]
+    [InlineData("Accessories", "PEOPLE", "accessories")]
     [InlineData("Weird", null, null)]
     public void Categories_have_a_default_group(string name, string? group, string? expected)
         => Assert.Equal(expected, Defaults.GroupForCategory(new StashCategory("1", name, group), Defaults.Groups()));
@@ -126,7 +129,7 @@ public class PlanTests
     public void A_new_plan_starts_with_the_default_groups()
     {
         var plan = Plan.Parse(null);
-        Assert.Equal(13, plan.Groups.Count);
+        Assert.Equal(14, plan.Groups.Count);
         Assert.Null(plan.Check());
     }
 
