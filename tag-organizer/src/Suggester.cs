@@ -103,6 +103,8 @@ public static class Suggester
                 direct[row.Id] = (fromStash, $"StashDB category {category}.");
         }
 
+        var stashKeywords = StashKeywords(plan, stash);
+
         var result = new Dictionary<int, Suggestion>();
         foreach (var row in rows)
             result[row.Id] = SuggestOne(row);
@@ -133,9 +135,10 @@ public static class Suggester
                 (group, confidence, reason) = (known.Group, High, known.Reason);
             else if (row.ParentIds.Select(id => byId.GetValueOrDefault(id)).FirstOrDefault(p => p is not null && direct.ContainsKey(p.Id)) is { } parent)
                 (group, confidence, reason) = (direct[parent.Id].Group, Medium, $"Its parent {parent.Name} is in {groupName[direct[parent.Id].Group]}.");
-            else if (KeywordGroup(row.Name, groups) is { } byWord)
+            else if (KeywordGroup(row.Name, groups, stashKeywords) is { } byWord)
                 (group, confidence, reason) = (byWord.Group, byWord.Tie ? Low : Medium,
-                    $"The name matches “{byWord.Keyword}” in {groupName[byWord.Group]}" + (byWord.Tie ? ", and another group's keyword too." : "."));
+                    (byWord.FromStash ? $"The name matches the StashDB tag “{byWord.Keyword}” in {groupName[byWord.Group]}" : $"The name matches “{byWord.Keyword}” in {groupName[byWord.Group]}")
+                    + (byWord.Tie ? ", and another group's keyword too." : "."));
 
             if (group is null)
                 return new("leave", null, null, None, reason);
@@ -224,30 +227,65 @@ public static class Suggester
         return Defaults.GroupForCategory(found, plan.Groups);
     }
 
-    /// <summary>The group whose keyword the name matches best (the longest keyword wins). A keyword of one
-    /// word matches a whole word of the name, or, from 5 letters, part of a run-together name ("doggystyle"
-    /// holds "doggy"); a keyword of several words matches them written together or apart.</summary>
-    public static (string Group, string Keyword, bool Tie)? KeywordGroup(string name, IReadOnlyList<PlanGroup> groups)
+    /// <summary>A keyword, ready to match: its text, its key, and whether it is one word.</summary>
+    public sealed record Keyword(string Group, string Text, string Key, bool Single, bool FromStash);
+
+    /// <summary>The names and aliases of the StashDB tags in each group's categories ("Reverse Cowgirl" in
+    /// Position goes to Positions), used as more keywords. A name in categories of two groups is left out.</summary>
+    public static List<Keyword> StashKeywords(Plan plan, StashCache? stash)
+    {
+        if (stash is null)
+            return [];
+        var groupOf = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var byKey = new Dictionary<string, Keyword?>(StringComparer.Ordinal);
+        foreach (var tag in stash.Tags)
+        {
+            if (tag.Category is not { Length: > 0 } category)
+                continue;
+            if (!groupOf.TryGetValue(category, out var group))
+                groupOf[category] = group = CategoryGroup(category, plan, stash);
+            if (group is null)
+                continue;
+            foreach (var name in tag.Aliases.Prepend(tag.Name))
+            {
+                var key = Text.Key(name);
+                if (key.Length < 3)
+                    continue;
+                if (byKey.TryGetValue(key, out var seen))
+                {
+                    if (seen is not null && seen.Group != group)
+                        byKey[key] = null;
+                    continue;
+                }
+                byKey[key] = new Keyword(group, name.Trim(), key, Text.Words(name).Count == 1, true);
+            }
+        }
+        return byKey.Values.OfType<Keyword>().ToList();
+    }
+
+    /// <summary>The group whose keyword the name matches best (the longest keyword wins; the group's own
+    /// keywords before StashDB's of the same length). A keyword of one word matches a whole word of the name,
+    /// or, from 5 letters, part of a run-together name ("doggystyle" holds "doggy"); a keyword of several
+    /// words matches them written together or apart.</summary>
+    public static (string Group, string Keyword, bool Tie, bool FromStash)? KeywordGroup(string name, IReadOnlyList<PlanGroup> groups, IReadOnlyList<Keyword>? extra = null)
     {
         var words = Text.Words(name);
         var key = Text.Key(name);
-        var hits = new List<(string Group, string Keyword, int Length)>();
-        foreach (var group in groups)
-            foreach (var keyword in group.Keywords)
-            {
-                var k = Text.Key(keyword);
-                if (k.Length == 0)
-                    continue;
-                var single = Text.Words(keyword).Count == 1;
-                var hit = single ? words.Contains(k) || (k.Length >= 5 && key.Contains(k)) : key.Contains(k);
-                if (hit)
-                    hits.Add((group.Key, keyword, k.Length));
-            }
+        var hits = new List<Keyword>();
+        var own = groups.SelectMany(g => g.Keywords.Select(k => new Keyword(g.Key, k, Text.Key(k), Text.Words(k).Count == 1, false)));
+        foreach (var k in own.Concat(extra ?? []))
+        {
+            if (k.Key.Length == 0)
+                continue;
+            var hit = k.Single ? words.Contains(k.Key) || (k.Key.Length >= 5 && key.Contains(k.Key)) : key.Contains(k.Key);
+            if (hit)
+                hits.Add(k);
+        }
         if (hits.Count == 0)
             return null;
-        var best = hits.OrderByDescending(h => h.Length).First();
-        var tie = hits.Any(h => h.Group != best.Group && h.Length == best.Length);
-        return (best.Group, best.Keyword, tie);
+        var best = hits.OrderByDescending(h => h.Key.Length).ThenBy(h => h.FromStash).First();
+        var tie = hits.Any(h => h.Group != best.Group && h.Key.Length == best.Key.Length);
+        return (best.Group, best.Text, tie, best.FromStash);
     }
 
     public static string Plural(int n, string word) => $"{n:N0} {word}{(n == 1 ? "" : "s")}";

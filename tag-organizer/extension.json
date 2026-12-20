@@ -1,7 +1,7 @@
 {
   "id": "io.github.crookedduck.tag-organizer",
   "name": "Tag Organizer",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Sorts your tags into groups such as Acts, Positions and Location. Suggests a group or a merge for every tag from StashDB's categories, spellings and keywords, lets you review them, and applies the result step by step with undo.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/tag-organizer",

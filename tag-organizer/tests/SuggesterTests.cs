@@ -268,4 +268,19 @@ public class SplitTests
         var back = Plan.Parse(JsonSerializer.Serialize(plan, Json.Options));
         Assert.Equal([2, 3], back.Decisions[1].PartIds);
     }
+
+    [Fact]
+    public void Stashdb_tags_of_a_groups_categories_are_its_keywords()
+    {
+        var stash = new StashCache
+        {
+            Categories = [new StashCategory("1", "Position", "ACTION"), new StashCategory("2", "Location", "SCENE")],
+            Tags = [new StashTag("a", "Zebra Hold", ["Zebra Pose"], "Position", null), new StashTag("b", "Quarry", [], "Location", null)],
+        };
+        var s = SuggesterTests.Run(new Plan { Groups = Defaults.Groups() }, stash, Tag(1, "Zebra Hold Sideways"), Tag(2, "Quarry Session"), Tag(3, "zebra pose (hd)"));
+        Assert.Equal("positions", s[1].Group);
+        Assert.Contains("StashDB tag", s[1].Reason);
+        Assert.Equal("location", s[2].Group);
+        Assert.Equal("positions", s[3].Group);
+    }
 }
