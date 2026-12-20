@@ -43,6 +43,7 @@ const STAGE_INTRO = {
   merge: "Merge the tags that are one tag: the same spelling, or names StashDB has for the same tag. The tag that stays takes StashDB's name where StashDB has one, and keeps the other names as aliases. Apply this before splitting and grouping.",
   split: "Split tags that combine other tags, such as Reverse Cowgirl Anal into Reverse Cowgirl and Anal. Apply this after the merges, so the parts are the tags that stay.",
   group: "Put each tag in a group, move lasting performer traits to performers, and delete unused tags.",
+  tidy: "Thin out aliases and fix messy names. Cove finds a tag for a scraped name by its name or an alias, ignoring case only, so an alias with other dashes or spaces still catches that spelling; aliases StashDB lists for the tag are never suggested. Misspelled tags are merged in 1. Merge.",
 };
 
 export function TagOrganizerPage() {
@@ -105,7 +106,7 @@ export function TagOrganizerPage() {
     <div className="tgo">
       <header className="tgo-head">
         <p className="tgo-muted">
-          Work through the steps in order: merge, split, then group. Each is applied on its own, and Cove is scanned again after it, so the next step sees the tags as they are then. Nothing changes until you apply, and every run can be undone under History.
+          Work through the steps in order: merge, split, group, then tidy. Each is applied on its own, and Cove is scanned again after it, so the next step sees the tags as they are then. Nothing changes until you apply, and every run can be undone under History.
         </p>
         <span className="tgo-muted tgo-saved">{saving ? "Saving…" : "Saved"}</span>
       </header>
@@ -346,14 +347,14 @@ function ScanPage({ state, setState, onDone, flush }) {
 // ---------- 3. Review ----------
 
 const CONFIDENCE = { high: "Sure", medium: "Likely", low: "Unsure", none: "" };
-const KEYS = { merge: "M merge · R rename · K keep", split: "S split · K keep", group: "1–9, 0 group · P parent · D delete · L leave" };
+const KEYS = { merge: "M merge · R rename · K keep", split: "S split · K keep", tidy: "T tidy · K keep", group: "1–9, 0 group · P parent · D delete · L leave" };
 
 function ReviewPage({ stage, state, coveGroups, updatePlan }) {
   const { plan, scan } = state;
   const suggestions = state.suggestions?.[stage] || {};
   const tags = scan.tags;
   const decisions = plan.decisions || {};
-  const [filter, setFilter] = useState({ tab: stage === "group" ? "review" : "suggested", search: "", source: "", uses: "", confidence: "", group: "" });
+  const [filter, setFilter] = useState({ tab: TABS[stage][0][0], search: "", source: "", uses: "", confidence: "", group: "" });
   const [shown, setShown] = useState(SHOWN);
   const [ticked, setTicked] = useState(() => new Set());
   const [focus, setFocus] = useState(0);
@@ -396,6 +397,7 @@ function ReviewPage({ stage, state, coveGroups, updatePlan }) {
     else if (stage === "merge" && e.key === "m") { edit(row.id, { action: "merge", targetId: suggestions[row.id]?.targetId }); setTimeout(() => tableRef.current?.querySelector(`[data-merge="${row.id}"]`)?.focus(), 50); }
     else if (stage === "merge" && e.key === "r") { edit(row.id, { action: "rename", newName: decisions[row.id]?.newName ?? suggestions[row.id]?.newName ?? row.name }); setTimeout(() => tableRef.current?.querySelector(`[data-rename="${row.id}"]`)?.focus(), 50); }
     else if (stage !== "group" && e.key === "k") edit(row.id, { action: "keep" });
+    else if (stage === "tidy" && e.key === "t") edit(row.id, { action: "tidy" });
     else if (stage === "split" && e.key === "s") { edit(row.id, { action: "split", partIds: decisions[row.id]?.partIds ?? suggestions[row.id]?.partIds ?? [] }); setTimeout(() => tableRef.current?.querySelector(`[data-split="${row.id}"]`)?.focus(), 50); }
     else if (stage !== "group") return;
     else if (/^[0-9]$/.test(e.key)) {
@@ -494,6 +496,10 @@ function ReviewPage({ stage, state, coveGroups, updatePlan }) {
 function suggestionText(s, byId, groupName) {
   if (!s) return "";
   if (s.action === "rename") return `Rename to ${s.newName}`;
+  if (s.action === "tidy") {
+    const n = Object.keys(s.removeAliases || {}).length;
+    return [n ? `Remove ${plural(n, "alias", "aliases")}` : "", s.fixName ? `Call it ${s.fixName}` : ""].filter(Boolean).join(", ");
+  }
   if (s.action === "merge") return `Merge into ${byId.get(s.targetId)?.name ?? s.targetId}`;
   if (s.action === "split") return `Split into ${(s.partIds || []).map((id) => byId.get(id)?.name ?? id).join(" + ")}`;
   if (s.action === "traits") return `Move to performers (${groupName[s.group] ?? s.group})`;
@@ -524,6 +530,7 @@ function TagRow({ stage, index, tag, suggestion, decision, problems, focused, on
     action === "merge" ? { action, targetId: d?.targetId ?? suggestion?.targetId }
       : action === "rename" ? { action, newName: d?.newName ?? suggestion?.newName ?? tag.name }
         : action === "split" ? { action, partIds: d?.partIds ?? suggestion?.partIds ?? [] }
+        : action === "tidy" ? { action, removeAliases: d?.removeAliases ?? Object.keys(suggestion?.removeAliases || {}), fixName: d?.fixName ?? suggestion?.fixName }
           : { action });
   return (
     <tr data-row={index} className={(focused ? "tgo-focus " : "") + (d ? "tgo-decided" : "")} onClick={onFocus}>
@@ -559,6 +566,23 @@ function TagRow({ stage, index, tag, suggestion, decision, problems, focused, on
               </select>
             ) : null}
             {stage === "merge" && choice === "merge" ? <TagPicker value={d.targetId} byId={byId} placeholder="Tag to merge into" onPick={(id) => onEdit({ targetId: id })} data={{ "data-merge": tag.id }} /> : null}
+            {stage === "tidy" && choice === "tidy" ? (
+              <>
+                <input className={SELECT + " tgo-picker"} placeholder={`Name (now ${tag.name})`} value={d.fixName ?? ""} onChange={(e) => onEdit({ action: "tidy", fixName: e.target.value })} />
+                <div className="tgo-parents" title="Click an alias to remove it or keep it">
+                  {tag.aliases.map((a) => {
+                    const off = (d.removeAliases || []).includes(a);
+                    return (
+                      <button key={a} type="button" className={"tgo-chip" + (off ? " tgo-struck" : "")} title={suggestion?.removeAliases?.[a] || ""}
+                        onClick={() => onEdit({ action: "tidy", removeAliases: off ? d.removeAliases.filter((x) => x !== a) : [...(d.removeAliases || []), a] })}>
+                        {a}
+                      </button>
+                    );
+                  })}
+                  {!tag.aliases.length ? <span className="tgo-muted tgo-small">No aliases</span> : null}
+                </div>
+              </>
+            ) : null}
             {stage === "split" && choice === "split" ? (
               <div className="tgo-parents">
                 {(d.partIds || []).map((p) => (
@@ -621,6 +645,9 @@ function SidePanel({ tag, suggestion, byId, tags }) {
         </>
       ) : null}
       {suggestion?.action === "merge" ? <p className="tgo-small">Merging moves its links to {byId.get(suggestion.targetId)?.name}, and its name becomes an alias there.</p> : null}
+      {suggestion?.action === "tidy" && suggestion.removeAliases ? (
+        <><div className="tgo-label">Aliases to remove</div><ul className="tgo-small tgo-list">{Object.entries(suggestion.removeAliases).map(([a, why]) => <li key={a}><b>{a}</b>: {why}</li>)}</ul></>
+      ) : null}
       {suggestion?.action === "split" ? <p className="tgo-small">Splitting puts {(suggestion.partIds || []).map((id) => byId.get(id)?.name).join(" and ")} on its videos, performers and segments, then removes it. On a segment, the part in Acts or Positions becomes its tag and the others become extra tags.</p> : null}
       {alike.length ? (<><div className="tgo-label">Similar names</div><ul className="tgo-small tgo-list">{alike.map((t) => <li key={t.id}>{t.name} <span className="tgo-muted">({t.videos})</span></li>)}</ul></>) : null}
       {children.length ? (<><div className="tgo-label">Its children</div><p className="tgo-small">{children.map((c) => c.name).join(", ")}</p></>) : null}
@@ -633,6 +660,7 @@ function SidePanel({ tag, suggestion, byId, tags }) {
 const APPLY_NOTE = {
   merge: "Only tags you decided change, through Cove's own tag API. Cove moves the merged tags' links, keeps their names as aliases and rewrites saved filters that point at them. Then the renames run; a renamed tag keeps its old name as an alias, so searches and Cadence's montage rules still find it.",
   split: "The parts go on the tag's videos, performers, images and galleries. On a video segment the part in a timed group (Acts, then Positions) becomes the segment's tag and the others become extra tags. Then the tag is merged into that part, so saved filters follow. Its name doesn't stay as an alias, so a scraper that brings it back makes a new tag, and the next scan suggests the split again.",
+  tidy: "Names whose spacing or capitals change keep no alias of the old spelling, since Cove ignores case. Removed aliases come back with Undo. A scraper that sends a removed spelling makes a new tag, which the next Merge step suggests merging back.",
   group: "Only tags you decided change. The steps run in this order. Performer traits go to the woman of each video by default when there is exactly one.",
 };
 
@@ -740,6 +768,8 @@ function StepItems({ step, plan }) {
       case "length": return `${i.name}: ${i.seconds} s`;
       case "traits": return `${i.name} (${plural(i.videos, "video")}) → ${target[i.target]}`;
       case "delete": return i.name;
+      case "fixname": return `${i.name} → ${i.newName}`;
+      case "aliases": return `${i.name}: ${i.remove.join(", ")}`;
       default: return "";
     }
   };

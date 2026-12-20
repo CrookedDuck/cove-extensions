@@ -33,6 +33,10 @@ public sealed class Decision
     public string? Action { get; set; }
     /// <summary>Stages (merge, split) where the user chose to keep the tag as it is.</summary>
     public List<string>? Skip { get; set; }
+    /// <summary>For tidy: aliases to remove.</summary>
+    public List<string>? RemoveAliases { get; set; }
+    /// <summary>For tidy: the name with its spacing or capitals fixed.</summary>
+    public string? FixName { get; set; }
     public string? Group { get; set; }
     /// <summary>The tag's parents after Apply. Null keeps the parents it has.</summary>
     public List<int>? ParentIds { get; set; }
@@ -174,10 +178,16 @@ public sealed record TagRow
 public sealed record Example(int Id, string Title);
 
 /// <summary>What the rules suggest for one tag, and why.</summary>
-public sealed record Suggestion(string Action, string? Group, int? TargetId, string Confidence, string Reason, List<int>? PartIds = null, string? NewName = null);
+public sealed record Suggestion(string Action, string? Group, int? TargetId, string Confidence, string Reason, List<int>? PartIds = null, string? NewName = null)
+{
+    /// <summary>For tidy: aliases to remove, each with why.</summary>
+    public Dictionary<string, string>? RemoveAliases { get; init; }
+    /// <summary>For tidy: the name with its spacing and capitals fixed.</summary>
+    public string? FixName { get; init; }
+}
 
 /// <summary>The suggestions of the three stages, by tag ID.</summary>
-public sealed record StageSuggestions(Dictionary<int, Suggestion> Merge, Dictionary<int, Suggestion> Split, Dictionary<int, Suggestion> Group);
+public sealed record StageSuggestions(Dictionary<int, Suggestion> Merge, Dictionary<int, Suggestion> Split, Dictionary<int, Suggestion> Group, Dictionary<int, Suggestion> Tidy);
 
 /// <summary>A StashDB tag: its ID, name, aliases and category.</summary>
 public sealed record StashTag(string Id, string Name, List<string> Aliases, string? Category, string? Description);

@@ -79,7 +79,8 @@ public static class Suggester
         var merge = Merges(rows, stash);
         var group = Groups(rows, plan, stash);
         var split = Splits(rows, merge, group, plan.Groups.ToDictionary(g => g.Key, g => g.Name));
-        return new StageSuggestions(merge, split, group);
+        Tidying.Misspellings(rows, merge, stash);
+        return new StageSuggestions(merge, split, group, Tidying.Suggest(rows, merge, stash));
     }
 
     /// <summary>
