@@ -209,7 +209,8 @@ public sealed class TagOrganizerExtension : FullExtensionBase
     {
         plan,
         scan = scan is null ? null : new { scan.ScannedAt, scan.StashProblem, tags = scan.Tags },
-        suggestions = scan is null ? null : Suggester.Suggest(scan.Tags, plan, stash),
+        // By stage: merge (merges and StashDB names), split, group.
+        suggestions = scan is null ? null : Suggester.SuggestAll(scan.Tags, plan, stash),
         stash = new
         {
             configured = StashServer() is not null,

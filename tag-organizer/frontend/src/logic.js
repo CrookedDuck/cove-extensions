@@ -2,14 +2,65 @@
 // the steps a plan turns into, and running and undoing them through Cove's API. `api(method, path, body)`
 // is passed in, so the tests can run it against a fake Cove.
 
-export const ACTIONS = [
-  ["keep", "Keep"],
-  ["merge", "Merge into"],
-  ["split", "Split into"],
-  ["traits", "Move to performers"],
-  ["delete", "Delete"],
-  ["leave", "Leave as it is"],
+/** The three stages, applied one after the other: merge (and take StashDB's names), split, group. */
+export const STAGES = [
+  ["merge", "1. Merge"],
+  ["split", "2. Split"],
+  ["group", "3. Group"],
 ];
+
+/** What can be chosen for a tag in each stage. "keep" in Merge and Split means: leave it as it is there. */
+export const ACTIONS = {
+  merge: [["merge", "Merge into"], ["rename", "Rename"], ["keep", "Keep as it is"]],
+  split: [["split", "Split into"], ["keep", "Keep as it is"]],
+  group: [["keep", "Put in a group"], ["traits", "Move to performers"], ["delete", "Delete"], ["leave", "Leave as it is"]],
+};
+
+const GROUP_ACTIONS = new Set(["keep", "traits", "delete", "leave"]);
+const without = (list, x) => (list || []).filter((y) => y !== x);
+const tidy = (d) => {
+  const out = Object.fromEntries(Object.entries(d).filter(([k, v]) => v !== undefined && v !== null && !(k === "skip" && v.length === 0)));
+  return Object.keys(out).length ? out : null;
+};
+
+/** The choice a decision makes in a stage, or null when the stage isn't decided for the tag. */
+export function choiceOf(stage, d) {
+  if (!d) return null;
+  if (stage === "merge") return d.action === "merge" ? "merge" : d.newName ? "rename" : d.skip?.includes("merge") ? "keep" : null;
+  if (stage === "split") return d.action === "split" ? "split" : d.skip?.includes("split") ? "keep" : null;
+  return GROUP_ACTIONS.has(d.action) ? d.action : null;
+}
+
+/**
+ * The decision after choosing `choice` in `stage` (with `extra` such as targetId, newName, partIds or group),
+ * keeping what other stages decided. A null choice takes the stage's decision back. Returns null when nothing is left.
+ */
+export function choose(stage, d, choice, extra = {}) {
+  const cur = { ...(d || {}) };
+  if (stage === "merge") {
+    const base = { ...cur, skip: without(cur.skip, "merge"), targetId: undefined, newName: undefined };
+    if (base.action === "merge" || base.action === "rename") base.action = undefined;
+    if (choice === "merge") return tidy({ ...base, action: "merge", targetId: extra.targetId ?? cur.targetId });
+    if (choice === "rename") return tidy({ ...base, action: base.action ?? "rename", newName: extra.newName ?? cur.newName ?? "" });
+    if (choice === "keep") return tidy({ ...base, skip: [...base.skip, "merge"] });
+    return tidy(base);
+  }
+  if (stage === "split") {
+    const base = { ...cur, skip: without(cur.skip, "split"), partIds: undefined };
+    if (base.action === "split") base.action = undefined;
+    if (choice === "split") return tidy({ ...base, action: "split", partIds: extra.partIds ?? cur.partIds ?? [] });
+    if (choice === "keep") return tidy({ ...base, skip: [...base.skip, "split"] });
+    return tidy(base);
+  }
+  const base = { ...cur, group: undefined, parentIds: undefined, traitTarget: undefined };
+  if (GROUP_ACTIONS.has(base.action)) base.action = cur.newName ? "rename" : undefined;
+  if (!choice) return tidy(base);
+  const next = { ...base, action: choice, ...extra };
+  if (choice === "keep" || choice === "traits") next.group = extra.group ?? cur.group;
+  if (choice === "keep") next.parentIds = extra.parentIds ?? cur.parentIds;
+  if (choice === "traits") next.traitTarget = extra.traitTarget ?? cur.traitTarget ?? "one-female";
+  return tidy(next);
+}
 
 export const TRAIT_TARGETS = [
   ["one-female", "The woman, when there is one"],
@@ -29,16 +80,11 @@ export const USES = [
   ["21+", "More than 20", (n) => n > 20],
 ];
 
-export const TABS = [
-  ["review", "Needs a decision"],
-  ["suggested", "Suggested"],
-  ["merges", "Merges"],
-  ["splits", "Splits"],
-  ["traits", "Performer traits"],
-  ["delete", "Delete"],
-  ["decided", "Decided"],
-  ["all", "All"],
-];
+export const TABS = {
+  merge: [["suggested", "Suggested"], ["renames", "StashDB names"], ["decided", "Decided"], ["all", "All"]],
+  split: [["suggested", "Suggested"], ["decided", "Decided"], ["all", "All"]],
+  group: [["review", "Needs a decision"], ["suggested", "Suggested"], ["traits", "Performer traits"], ["delete", "Delete"], ["decided", "Decided"], ["all", "All"]],
+};
 
 export const MAX_DEPTH = 3;
 
@@ -48,34 +94,43 @@ export const plural = (n, word, many) => `${Number(n).toLocaleString("en-US")} $
 
 export const uses = (tag) => (tag.videos || 0) + (tag.segments || 0) + (tag.performers || 0) + (tag.images || 0) + (tag.galleries || 0);
 
-/** The decision a suggestion stands for, as Accept saves it. */
-export function fromSuggestion(suggestion, tag) {
-  if (!suggestion) return { action: "leave" };
-  const decision = { action: suggestion.action };
-  if (suggestion.group) decision.group = suggestion.group;
-  if (suggestion.targetId != null) decision.targetId = suggestion.targetId;
-  if (suggestion.partIds) decision.partIds = [...suggestion.partIds];
-  if (suggestion.action === "traits") decision.traitTarget = "one-female";
-  if (tag && suggestion.action === "keep" && !suggestion.group) decision.action = "leave";
-  return decision;
+/** The decision Accept makes from a stage's suggestion, keeping what other stages decided. */
+export function fromSuggestion(suggestion, decision, stage = "group") {
+  if (stage === "merge") {
+    if (suggestion?.action === "merge") return choose("merge", decision, "merge", { targetId: suggestion.targetId });
+    if (suggestion?.action === "rename") return choose("merge", decision, "rename", { newName: suggestion.newName });
+    return choose("merge", decision, "keep");
+  }
+  if (stage === "split") {
+    return suggestion?.action === "split" ? choose("split", decision, "split", { partIds: [...suggestion.partIds] }) : choose("split", decision, "keep");
+  }
+  if (!suggestion || suggestion.action === "leave" || (suggestion.action === "keep" && !suggestion.group)) return choose("group", decision, "leave");
+  return choose("group", decision, suggestion.action, suggestion.group ? { group: suggestion.group } : {});
 }
 
-/** Which review tab a tag is in. A tag with a decision is only in Decided (and All). */
-export function tabOf(tag, suggestion, decision) {
-  if (decision) return "decided";
+/** Whether a tag shows in a stage at all: the Group stage leaves out tags that merge or split away. */
+export function inStage(stage, decision) {
+  return stage !== "group" || (decision?.action !== "merge" && decision?.action !== "split");
+}
+
+/** Which tab of its stage a tag is in. A tag decided in the stage is only in Decided (and All). */
+export function tabOf(tag, suggestion, decision, stage = "group") {
+  if (choiceOf(stage, decision)) return "decided";
   const s = suggestion || { action: "leave", confidence: "none" };
-  if (s.action === "merge") return "merges";
-  if (s.action === "split") return "splits";
+  if (stage === "merge") return s.action === "rename" ? "renames" : s.action === "merge" ? "suggested" : null;
+  if (stage === "split") return s.action === "split" ? "suggested" : null;
   if (s.action === "traits") return "traits";
   if (s.action === "delete") return "delete";
   if (s.confidence === "high" || s.confidence === "medium") return "suggested";
   return "review";
 }
 
-export function tabCounts(tags, suggestions, decisions) {
-  const counts = Object.fromEntries(TABS.map(([key]) => [key, 0]));
+export function tabCounts(tags, suggestions, decisions, stage = "group") {
+  const counts = Object.fromEntries(TABS[stage].map(([key]) => [key, 0]));
   for (const tag of tags) {
-    counts[tabOf(tag, suggestions[tag.id], decisions[tag.id])] += 1;
+    if (!inStage(stage, decisions[tag.id])) continue;
+    const tab = tabOf(tag, suggestions[tag.id], decisions[tag.id], stage);
+    if (tab) counts[tab] += 1;
     counts.all += 1;
   }
   return counts;
@@ -83,8 +138,9 @@ export function tabCounts(tags, suggestions, decisions) {
 
 const fold = (text) => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export function matches(tag, suggestion, decision, filter) {
-  if (filter.tab && filter.tab !== "all" && tabOf(tag, suggestion, decision) !== filter.tab) return false;
+export function matches(tag, suggestion, decision, filter, stage = "group") {
+  if (!inStage(stage, decision)) return false;
+  if (filter.tab && filter.tab !== "all" && tabOf(tag, suggestion, decision, stage) !== filter.tab) return false;
   if (filter.source && tag.source !== filter.source) return false;
   if (filter.uses) {
     const bucket = USES.find(([key]) => key === filter.uses);
@@ -126,13 +182,13 @@ export function splitParts(id, decisions) {
   return out;
 }
 
-const key = (name) => fold(name).replace(/[^\p{L}\p{N}]+/gu, "");
 
 /**
  * The problems that block Apply, by tag ID: a name or alias another tag has, a loop in the parents,
  * more than three levels, a merge into a tag that is deleted or loops, a group the plan lacks.
  */
-export function checks(tags, decisions, groups) {
+export function checks(tags, decisions, groups, stage) {
+  const here = (s) => !stage || stage === s;
   const problems = {};
   const add = (id, text) => (problems[id] ||= []).push(text);
   const byId = new Map(tags.map((t) => [t.id, t]));
@@ -146,7 +202,10 @@ export function checks(tags, decisions, groups) {
     for (const n of [tag.name, ...(tag.aliases || [])]) taken.set(fold(n).trim(), tag.id);
   }
   for (const tag of tags) {
-    const name = decisions[tag.id]?.action === "keep" ? decisions[tag.id]?.newName?.trim() : "";
+    if (!here("merge")) break;
+    const d = decisions[tag.id];
+    const name = d && !merged(tag.id) ? d.newName?.trim() : "";
+    if (d?.newName !== undefined && !merged(tag.id) && !name) add(tag.id, "Type the new name.");
     if (!name) continue;
     const other = taken.get(fold(name));
     if (other != null && other !== tag.id) add(tag.id, `${byId.get(other)?.name} is already called or aliased “${name}”.`);
@@ -156,9 +215,9 @@ export function checks(tags, decisions, groups) {
   for (const [rawId, decision] of Object.entries(decisions)) {
     const id = Number(rawId);
     if (!byId.has(id)) continue;
-    if (decision.group && !groupKeys.has(decision.group)) add(id, "Its group isn't in the plan any more.");
-    if ((decision.action === "keep" || decision.action === "traits") && !decision.group) add(id, "Pick a group.");
-    if (decision.action === "merge") {
+    if (here("group") && decision.group && !groupKeys.has(decision.group)) add(id, "Its group isn't in the plan any more.");
+    if (here("group") && (decision.action === "keep" || decision.action === "traits") && !decision.group) add(id, "Pick a group.");
+    if (here("merge") && decision.action === "merge") {
       if (decision.targetId == null || !byId.has(decision.targetId)) add(id, "Pick the tag to merge into.");
       else if (decision.targetId === id) add(id, "A tag can't merge into itself.");
       else {
@@ -168,7 +227,7 @@ export function checks(tags, decisions, groups) {
         else if (decisions[end]?.action === "split") add(id, `It merges into ${byId.get(end)?.name}, which is split. Split it too, or merge it elsewhere.`);
       }
     }
-    if (decision.action === "split") {
+    if (here("split") && decision.action === "split") {
       const raw = decision.partIds || [];
       const parts = splitParts(id, decisions);
       if (raw.some((p) => !byId.has(p))) add(id, "One of its parts no longer exists.");
@@ -182,7 +241,7 @@ export function checks(tags, decisions, groups) {
         if (a === "split") add(id, `Its part ${byId.get(p)?.name} is split too; pick its parts instead.`);
       }
     }
-    if (decision.parentIds) {
+    if (here("group") && decision.parentIds && !merged(id)) {
       for (const p of decision.parentIds) if (merged(p)) add(id, `Its parent ${byId.get(p)?.name ?? p} is merged or deleted.`);
       // Walk up: a loop, or too many levels.
       const depth = (start) => {
@@ -215,12 +274,24 @@ const sameSet = (a, b) => a.length === b.length && [...a].sort().join() === [...
  * The steps Apply runs, in order, each with the rows it changes. `coveGroups` are Cove's tag groups
  * ({id, name}); a plan group reuses its ExistingGroupId, else a Cove group of the same name, else it is created.
  */
-export function buildSteps(plan, tags, coveGroups) {
+export const STAGE_STEPS = {
+  merge: ["merge", "rename"],
+  split: ["split"],
+  group: ["groups", "regroup", "reparent", "length", "traits", "delete"],
+};
+
+export function buildSteps(plan, tags, coveGroups, stage) {
+  const all = allSteps(plan, tags, coveGroups);
+  const order = stage ? STAGE_STEPS[stage] : [...STAGE_STEPS.merge, ...STAGE_STEPS.split, ...STAGE_STEPS.group];
+  return order.map((kind) => all.find((s) => s.kind === kind));
+}
+
+function allSteps(plan, tags, coveGroups) {
   const decisions = plan.decisions || {};
   const byId = new Map(tags.map((t) => [t.id, t]));
   const decided = Object.entries(decisions)
     .map(([id, d]) => [byId.get(Number(id)), d])
-    .filter(([tag, d]) => tag && d.action !== "leave");
+    .filter(([tag, d]) => tag && d.action && d.action !== "leave");
 
   const coveByName = new Map(coveGroups.map((g) => [fold(g.name), g]));
   const usedGroups = new Set(decided.filter(([, d]) => d.group && (d.action === "keep" || d.action === "traits")).map(([, d]) => d.group));
@@ -250,8 +321,10 @@ export function buildSteps(plan, tags, coveGroups) {
   steps.push({ kind: "regroup", title: "Set groups", items: regroup });
   steps.push({ kind: "reparent", title: "Set parents", items: reparent });
 
-  const renames = decided
-    .filter(([tag, d]) => d.action === "keep" && d.newName?.trim() && d.newName.trim() !== tag.name)
+  // After the merges, so a tag can take the name of one merged into it (StashDB's spelling).
+  const renames = Object.entries(decisions)
+    .map(([id, d]) => [byId.get(Number(id)), d])
+    .filter(([tag, d]) => tag && d.action !== "merge" && d.action !== "split" && d.action !== "delete" && d.newName?.trim() && d.newName.trim() !== tag.name)
     .map(([tag, d]) => ({ tagId: tag.id, name: tag.name, newName: d.newName.trim(), aliases: tag.aliases || [] }));
   steps.push({ kind: "rename", title: "Rename, keeping the old name as an alias", items: renames });
 
@@ -300,18 +373,19 @@ export function buildSteps(plan, tags, coveGroups) {
 }
 
 export function describeSteps(steps) {
-  const n = Object.fromEntries(steps.map((s) => [s.kind, s.items]));
+  const n = Object.fromEntries(["groups", "regroup", "reparent", "rename", "merge", "split", "length", "traits", "delete"].map((k) => [k, []]));
+  for (const s of steps) n[s.kind] = s.items;
   const parts = [];
-  if (n.groups.length) parts.push(`Create ${plural(n.groups.length, "group")}`);
+  if (n.merge.length) parts.push(`merge ${plural(n.merge.reduce((a, m) => a + m.sources.length, 0), "tag")} into ${n.merge.length}`);
+  if (n.rename.length) parts.push(`rename ${plural(n.rename.length, "tag")}`);
+  if (n.split.length) parts.push(`split ${plural(n.split.length, "tag")} into their parts`);
+  if (n.groups.length) parts.push(`create ${plural(n.groups.length, "group")}`);
   if (n.regroup.length) parts.push(`set the group of ${plural(n.regroup.length, "tag")}`);
   if (n.reparent.length) parts.push(`set the parents of ${plural(n.reparent.length, "tag")}`);
-  if (n.rename.length) parts.push(`rename ${plural(n.rename.length, "tag")}`);
-  if (n.merge.length) parts.push(`merge ${plural(n.merge.reduce((a, m) => a + m.sources.length, 0), "tag")} into ${n.merge.length}`);
-  if (n.split.length) parts.push(`split ${plural(n.split.length, "tag")} into their parts`);
   if (n.length.length) parts.push(`set a minimum segment length on ${plural(n.length.length, "tag")}`);
   if (n.traits.length) parts.push(`move ${plural(n.traits.length, "trait")} to performers`);
   if (n.delete.length) parts.push(`delete ${plural(n.delete.length, "tag")}`);
-  if (!parts.length) return "Nothing to apply yet. Decide some tags in Review first.";
+  if (!parts.length) return "Nothing to apply yet. Decide some tags above first.";
   const text = parts.join(", ");
   return text[0].toUpperCase() + text.slice(1) + ".";
 }
@@ -382,11 +456,14 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
   } else if (step.kind === "rename") {
     for (const item of step.items) {
       if (stopped()) break;
-      const caseOnly = key(item.name) === key(item.newName) && fold(item.name) === fold(item.newName);
-      const aliases = caseOnly ? item.aliases : [...item.aliases.filter((a) => fold(a) !== fold(item.newName)), item.name];
       try {
+        // Read the tag first: a merge just before may have given it aliases, one of them perhaps the new name.
+        const current = await api("GET", `/api/tags/${item.tagId}`);
+        const had = current.aliases || item.aliases;
+        const caseOnly = fold(item.name) === fold(item.newName);
+        const aliases = [...had.filter((a) => fold(a) !== fold(item.newName)), ...(caseOnly ? [] : [item.name])];
         await api("PUT", `/api/tags/${item.tagId}`, { name: item.newName, aliases });
-        out.done.push({ tagId: item.tagId, name: item.name, aliases: item.aliases });
+        out.done.push({ tagId: item.tagId, name: item.name, aliases: had });
       } catch (e) { out.problems.push(`${item.name}: ${e.message}`); }
       await tick();
       if (done % 20 === 0) await save(record);
