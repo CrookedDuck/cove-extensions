@@ -35,7 +35,7 @@ Clone [Cove](https://github.com/yourcove/cove) into a sibling directory named `c
 ./segment-cleanup/package.sh
 ```
 
-Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install from ZIP** option. If your distro's SDK reports `NETSDK1226`, pass `-p:AllowMissingPrunePackageData=true` to the packaging script.
+Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install from ZIP** option.
 
 ## Segment Count
 

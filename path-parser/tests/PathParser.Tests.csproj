@@ -4,6 +4,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Distro-built .NET SDKs (Fedora, Arch, Ubuntu…) ship without prune data for the ASP.NET Core
+         framework reference and fail restore with NETSDK1226. Nothing here depends on that data. -->
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
   </PropertyGroup>
   <ItemGroup>
     <!-- The analyzer has no Cove dependency, so the tests compile it directly. -->
