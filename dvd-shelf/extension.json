@@ -1,0 +1,19 @@
+{
+  "id": "io.github.crookedduck.dvd-shelf",
+  "name": "DVD Shelf",
+  "version": "0.1.0",
+  "description": "Shows groups as DVD and Blu-ray cases: portrait covers in a case with a spine, the running time on the cover, and the back cover on hover.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/dvd-shelf",
+  "kind": "extension",
+  "categories": ["groups", "appearance"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "DvdShelf.dll",
+  "jsBundle": "dist/bundle.js",
+  "cssBundle": "dist/bundle.css",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": [], "scraperRuntime": [], "downloaderRuntime": [] }
+}
