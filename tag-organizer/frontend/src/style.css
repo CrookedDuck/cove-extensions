@@ -73,3 +73,5 @@
 .tgo-intro { margin-bottom: 12px; }
 .tgo-struck { text-decoration: line-through; opacity: 0.55; }
 button.tgo-chip { cursor: pointer; }
+.tgo-combo { min-width: 170px; margin-bottom: 2px; }
+.tgo-combo-decided { font-weight: 600; }
