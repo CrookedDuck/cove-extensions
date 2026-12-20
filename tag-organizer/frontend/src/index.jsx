@@ -3,7 +3,7 @@
 import React from "@cove/runtime/react";
 import { extensionFetch } from "@cove/runtime/api";
 import {
-  ACTIONS, SOURCES, STAGES, TABS, TRAIT_TARGETS, USES, buildSteps, checks, choiceOf, choose, describeSteps, fromSuggestion, matches,
+  ACTIONS, SOURCES, STAGES, TABS, TRAIT_TARGETS, USES, breakLoops, buildSteps, checks, choiceOf, choose, describeSteps, fromSuggestion, matches,
   plural, runStep, tabCounts, undoRun, uses,
 } from "./logic.js";
 import "./style.css";
@@ -128,7 +128,7 @@ export function TagOrganizerPage() {
         <div key={page}>
           <p className="tgo-muted tgo-intro">{STAGE_INTRO[page]} <span className="tgo-small">Last scan {new Date(state.scan.scannedAt).toLocaleString()}.</span></p>
           <ReviewPage stage={page} state={state} coveGroups={coveGroups} updatePlan={updatePlan} />
-          <ApplyPage stage={page} state={state} coveGroups={coveGroups} flush={flush} reload={load} />
+          <ApplyPage stage={page} state={state} coveGroups={coveGroups} flush={flush} reload={load} updatePlan={updatePlan} />
         </div>
       ) : null}
       {page === "history" ? <HistoryPage reload={load} /> : null}
@@ -374,7 +374,8 @@ function ReviewPage({ stage, state, coveGroups, updatePlan }) {
       const value = make(id, next[id]);
       if (value) next[id] = value; else delete next[id];
     }
-    return { ...p, decisions: next };
+    // In Merge, a new merge wins over an older one it would go round in a circle with.
+    return { ...p, decisions: stage === "merge" ? breakLoops(next, suggestions, ids) : next };
   });
   const accept = (ids) => decide(ids, (id, d) => fromSuggestion(suggestions[id], d, stage));
   // A change to this stage's decision: start from the suggestion when the stage isn't decided yet.
@@ -635,7 +636,7 @@ const APPLY_NOTE = {
   group: "Only tags you decided change. The steps run in this order. Performer traits go to the woman of each video by default when there is exactly one.",
 };
 
-function ApplyPage({ stage, state, coveGroups, flush, reload }) {
+function ApplyPage({ stage, state, coveGroups, flush, reload, updatePlan }) {
   const { plan, scan } = state;
   const steps = useMemo(() => buildSteps(plan, scan.tags, coveGroups, stage), [plan, scan.tags, coveGroups, stage]);
   const problems = useMemo(() => checks(scan.tags, plan.decisions || {}, plan.groups, stage), [scan.tags, plan, stage]);
@@ -690,6 +691,11 @@ function ApplyPage({ stage, state, coveGroups, flush, reload }) {
         <div className="tgo-problems">
           <b>{plural(blocked, "tag")} need a fix before Apply:</b>
           <ul>{Object.entries(problems).slice(0, 20).map(([id, list]) => <li key={id}>{byId.get(Number(id))?.name}: {list.join(" ")}</li>)}</ul>
+          {stage === "merge" && Object.values(problems).some((l) => l.some((t) => t.includes("circle"))) ? (
+            <button type="button" className={SECONDARY} onClick={() => updatePlan((p) => ({ ...p, decisions: breakLoops(p.decisions || {}, state.suggestions?.merge || {}) }))}>
+              Take back the merges that go round in a circle
+            </button>
+          ) : null}
         </div>
       ) : null}
       <ol className="tgo-steps">

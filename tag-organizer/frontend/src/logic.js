@@ -172,6 +172,34 @@ export function finalTarget(id, decisions) {
   return null;
 }
 
+/**
+ * Takes back merges that go round in a circle (A into B and B into A, often a decision saved before the
+ * suggestions changed): in each circle, the merge that differs from today's suggestion goes, never `keepIds`'.
+ */
+export function breakLoops(decisions, mergeSuggestions = {}, keepIds = []) {
+  const next = { ...decisions };
+  const keep = new Set(keepIds);
+  for (let round = 0; round < 1000; round++) {
+    let fixed = false;
+    for (const id of Object.keys(next).map(Number)) {
+      if (next[id]?.action !== "merge" || next[id].targetId == null || finalTarget(id, next) != null) continue;
+      const path = [];
+      let cur = id;
+      while (next[cur]?.action === "merge" && next[cur].targetId != null && !path.includes(cur)) { path.push(cur); cur = next[cur].targetId; }
+      if (!path.includes(cur)) continue;
+      const circle = path.slice(path.indexOf(cur));
+      const victim = circle.find((m) => !keep.has(m) && mergeSuggestions[m]?.targetId !== next[m].targetId)
+        ?? circle.find((m) => !keep.has(m)) ?? circle[0];
+      const left = choose("merge", next[victim], null);
+      if (left) next[victim] = left; else delete next[victim];
+      fixed = true;
+      break;
+    }
+    if (!fixed) break;
+  }
+  return next;
+}
+
 /** A split's parts as they end up: a part that merges stands for the tag it merges into. */
 export function splitParts(id, decisions) {
   const out = [];
@@ -193,7 +221,8 @@ export function checks(tags, decisions, groups, stage) {
   const add = (id, text) => (problems[id] ||= []).push(text);
   const byId = new Map(tags.map((t) => [t.id, t]));
   const groupKeys = new Set(groups.map((g) => g.key));
-  const merged = (id) => ["merge", "delete", "split"].includes(decisions[id]?.action);
+  // Tags that give up their names: in the Merge step only merged tags, since splits and deletes come later.
+  const merged = (id) => (stage === "merge" ? ["merge"] : ["merge", "delete", "split"]).includes(decisions[id]?.action);
 
   // A new name may not be a name or alias of another tag that stays (merged and deleted tags give theirs up).
   const taken = new Map();
@@ -222,9 +251,9 @@ export function checks(tags, decisions, groups, stage) {
       else if (decision.targetId === id) add(id, "A tag can't merge into itself.");
       else {
         const end = finalTarget(id, decisions);
+        // Merging into a tag that is split or deleted later is fine: the split moves the links on, and a
+        // tag in use isn't deleted.
         if (end == null) add(id, "These merges go round in a circle.");
-        else if (decisions[end]?.action === "delete") add(id, `It merges into ${byId.get(end)?.name}, which is deleted.`);
-        else if (decisions[end]?.action === "split") add(id, `It merges into ${byId.get(end)?.name}, which is split. Split it too, or merge it elsewhere.`);
       }
     }
     if (here("split") && decision.action === "split") {
