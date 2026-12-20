@@ -77,6 +77,13 @@ public class SuggesterTests
         Assert.Equal("music", Run(Tag(1, "PMV"))[1].Group);
         Assert.Equal("accessories", Run(Tag(1, "Glasses"))[1].Group);
         Assert.Equal("accessories", Run(Tag(1, "Spiked Collar"))[1].Group);
+        Assert.Equal("surfaces", Run(Tag(1, "Couch"))[1].Group);
+        Assert.Equal("surfaces", Run(Tag(1, "Shower"))[1].Group);
+        Assert.Equal("surfaces", Run(Tag(1, "Sex in the Water"))[1].Group);
+        Assert.Equal("surfaces", Run(Tag(1, "Massage Table"))[1].Group);
+        Assert.Equal("fetish", Run(Tag(1, "Golden Shower"))[1].Group);
+        Assert.Equal("cast", Run(Tag(1, "Swingers"))[1].Group);
+        Assert.Equal("scenario", Run(Tag(1, "Stepsister"))[1].Group);
         Assert.Equal("music", Run(Tag(1, "Hip-Hop"))[1].Group);
         // "car" is short, so it only matches a whole word, not "Scarf".
         Assert.NotEqual("location", Run(Tag(1, "Scarf"))[1].Group);
@@ -118,6 +125,7 @@ public class SuggesterTests
     [InlineData("Something", "ACTION", "acts")]
     [InlineData("Music Genre", "SCENE", "music")]
     [InlineData("Accessories", "PEOPLE", "accessories")]
+    [InlineData("Surfaces", "SCENE", "surfaces")]
     [InlineData("Weird", null, null)]
     public void Categories_have_a_default_group(string name, string? group, string? expected)
         => Assert.Equal(expected, Defaults.GroupForCategory(new StashCategory("1", name, group), Defaults.Groups()));
@@ -129,7 +137,7 @@ public class PlanTests
     public void A_new_plan_starts_with_the_default_groups()
     {
         var plan = Plan.Parse(null);
-        Assert.Equal(14, plan.Groups.Count);
+        Assert.Equal(15, plan.Groups.Count);
         Assert.Null(plan.Check());
     }
 
@@ -152,6 +160,17 @@ public class PlanTests
         var back = Plan.Parse(JsonSerializer.Serialize(plan, Json.Options));
         var keys = back.Groups.Select(g => g.Key).ToList();
         Assert.Equal(keys.IndexOf("wardrobe") + 1, keys.IndexOf("accessories"));
+
+        // A saved plan from before Surfaces: its Location still has bed and couch, which move to Surfaces.
+        var old = Plan.Parse(null);
+        old.Groups.RemoveAll(g => g.Key == "surfaces");
+        old.Groups.Single(g => g.Key == "location").Keywords.AddRange(["bed", "Couch", "my own place"]);
+        var upgraded = Plan.Parse(JsonSerializer.Serialize(old, Json.Options));
+        var location = upgraded.Groups.Single(g => g.Key == "location");
+        Assert.Equal(upgraded.Groups.IndexOf(location) + 1, upgraded.Groups.FindIndex(g => g.Key == "surfaces"));
+        Assert.DoesNotContain("bed", location.Keywords);
+        Assert.DoesNotContain("Couch", location.Keywords);
+        Assert.Contains("my own place", location.Keywords);
 
         back.Groups.RemoveAll(g => g.Key == "accessories");
         back.RemovedGroups.Add("accessories");
