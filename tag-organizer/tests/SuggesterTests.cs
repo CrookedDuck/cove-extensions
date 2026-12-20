@@ -286,6 +286,12 @@ public class SplitTests
         Assert.Null(plan.Check());
         var back = Plan.Parse(JsonSerializer.Serialize(plan, Json.Options));
         Assert.Equal([2, 3], back.Decisions[1].PartIds);
+        // Every field a step saves comes back: Tidy's and the skips too.
+        var json = """{"decisions":{"4":{"removeAliases":["a"],"fixName":"B","skip":["merge"],"newName":"C"}}}""";
+        var tidy = Plan.Parse(json).Decisions[4];
+        Assert.Equal(["a"], tidy.RemoveAliases);
+        Assert.Equal(["merge"], tidy.Skip);
+        Assert.Equal(("B", "C"), (tidy.FixName, tidy.NewName));
     }
 
     [Fact]
@@ -325,5 +331,35 @@ public class SplitTests
         Assert.False(m.ContainsKey(1));
         Assert.False(m.ContainsKey(2));
         Assert.Equal(("merge", 1), (m[3].Action, m[3].TargetId));
+    }
+
+    [Fact]
+    public void Misspelled_tags_merge_into_the_bigger_tag()
+    {
+        var all = Suggester.SuggestAll([Tag(1, "Blowjob", videos: 40), Tag(2, "Blowjbo", videos: 2), Tag(3, "Cumshot", videos: 30), Tag(4, "Cumshots", videos: 25),
+            Tag(5, "4K", videos: 9), Tag(6, "8K", videos: 1), Tag(7, "Anal"), Tag(8, "Oral", videos: 50)], new Plan { Groups = Defaults.Groups() }, null);
+        Assert.Equal(("merge", 1), (all.Merge[2].Action, all.Merge[2].TargetId));
+        // Not three times bigger: both stay. Short names and names with digits are never typos.
+        Assert.False(all.Merge.ContainsKey(4));
+        Assert.False(all.Merge.ContainsKey(6));
+        Assert.False(all.Merge.ContainsKey(7));
+    }
+
+    [Fact]
+    public void Tidy_thins_aliases_but_keeps_stashdb_ones_and_fixes_names()
+    {
+        var stash = new StashCache { Tags = [new StashTag("x", "Doggy Style", ["Doggystyle", "Doggy-Style"], "Position", null)] };
+        var all = Suggester.SuggestAll([
+            Tag(1, "Doggy Style", stashId: "x") with { Aliases = ["Doggy-Style", "doggy_style", "Dogy Style", "Doggystyle", "From Behind", "from-behind"] },
+            Tag(2, "big  tits") with { Aliases = [] },
+            Tag(3, "POV") with { Aliases = ["P.O.V."] },
+        ], new Plan { Groups = Defaults.Groups() }, stash);
+        var t = all.Tidy[1].RemoveAliases!;
+        Assert.Equal(["doggy_style", "Dogy Style", "from-behind"], t.Keys.ToList());
+        Assert.Null(all.Tidy[1].FixName);
+        Assert.Equal("Big Tits", all.Tidy[2].FixName);
+        Assert.True(all.Tidy[3].RemoveAliases!.ContainsKey("P.O.V."));
+        Assert.Null(all.Tidy[3].FixName);
+        Assert.Null(Tidying.FixName("Reverse Cowgirl"));
     }
 }

@@ -285,3 +285,28 @@ test("the Merge step ignores later splits and deletes, and circles can be taken 
   assert.deepEqual(fixed, { 1: { group: "positions" }, 2: { action: "merge", targetId: 1 } });
   assert.deepEqual(breakLoops(loop, {}, [1]), { 1: { action: "merge", targetId: 2, group: "positions" } });
 });
+
+test("tidy removes aliases and fixes names, and undo puts them back", async () => {
+  const cove = fakeCove();
+  cove.tag(1, "big  tits", { aliases: ["Big-Tits", "big_tits", "Busty"] });
+  cove.tag(2, "Kissing", { aliases: ["kisses"] });
+  const tags = [...cove.db.tags.values()].map((t) => ({ ...t, videos: 1, segments: 0, performers: 0, images: 0, galleries: 0 }));
+  const suggestion = { action: "tidy", confidence: "high", removeAliases: { "Big-Tits": "x", big_tits: "x" }, fixName: "Big Tits" };
+  const d = fromSuggestion(suggestion, null, "tidy");
+  assert.deepEqual(d, { removeAliases: ["Big-Tits", "big_tits"], fixName: "Big Tits" });
+  assert.equal(tabOf(tags[0], suggestion, null, "tidy"), "aliases");
+  const plan = { groups, decisions: { 1: d, 2: choose("tidy", null, "tidy", { fixName: "Busty" }) } };
+  assert.match(checks(tags, plan.decisions, groups, "tidy")[2][0], /already called/);
+  plan.decisions[2] = choose("tidy", null, "keep");
+  assert.deepEqual(checks(tags, plan.decisions, groups, "tidy"), {});
+  const steps = buildSteps(plan, tags, [], "tidy");
+  assert.match(describeSteps(steps), /Fix the name of 1 tag, remove 2 aliases from 1 tag/);
+  const record = { id: "t", steps: [] };
+  for (const step of steps) await runStep(step, { api: cove.api, record, save: async () => {}, groupIds: {} });
+  assert.deepEqual(record.steps.flatMap((s) => s.problems), []);
+  assert.equal(cove.db.tags.get(1).name, "Big Tits");
+  assert.deepEqual(cove.db.tags.get(1).aliases, ["Busty"]);
+  assert.deepEqual(await undoRun(record, { api: cove.api }), []);
+  assert.equal(cove.db.tags.get(1).name, "big  tits");
+  assert.deepEqual(cove.db.tags.get(1).aliases, ["Big-Tits", "big_tits", "Busty"]);
+});

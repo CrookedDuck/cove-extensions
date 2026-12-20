@@ -7,6 +7,7 @@ export const STAGES = [
   ["merge", "1. Merge"],
   ["split", "2. Split"],
   ["group", "3. Group"],
+  ["tidy", "4. Tidy"],
 ];
 
 /** What can be chosen for a tag in each stage. "keep" in Merge and Split means: leave it as it is there. */
@@ -14,6 +15,7 @@ export const ACTIONS = {
   merge: [["merge", "Merge into"], ["rename", "Rename"], ["keep", "Keep as it is"]],
   split: [["split", "Split into"], ["keep", "Keep as it is"]],
   group: [["keep", "Put in a group"], ["traits", "Move to performers"], ["delete", "Delete"], ["leave", "Leave as it is"]],
+  tidy: [["tidy", "Tidy"], ["keep", "Keep as it is"]],
 };
 
 const GROUP_ACTIONS = new Set(["keep", "traits", "delete", "leave"]);
@@ -28,6 +30,7 @@ export function choiceOf(stage, d) {
   if (!d) return null;
   if (stage === "merge") return d.action === "merge" ? "merge" : d.newName ? "rename" : d.skip?.includes("merge") ? "keep" : null;
   if (stage === "split") return d.action === "split" ? "split" : d.skip?.includes("split") ? "keep" : null;
+  if (stage === "tidy") return d.removeAliases || d.fixName ? "tidy" : d.skip?.includes("tidy") ? "keep" : null;
   return GROUP_ACTIONS.has(d.action) ? d.action : null;
 }
 
@@ -50,6 +53,16 @@ export function choose(stage, d, choice, extra = {}) {
     if (base.action === "split") base.action = undefined;
     if (choice === "split") return tidy({ ...base, action: "split", partIds: extra.partIds ?? cur.partIds ?? [] });
     if (choice === "keep") return tidy({ ...base, skip: [...base.skip, "split"] });
+    return tidy(base);
+  }
+  if (stage === "tidy") {
+    const base = { ...cur, skip: without(cur.skip, "tidy"), removeAliases: undefined, fixName: undefined };
+    if (choice === "tidy") {
+      const removeAliases = extra.removeAliases ?? cur.removeAliases ?? [];
+      const fixName = (extra.fixName !== undefined ? extra.fixName : cur.fixName) || undefined;
+      return tidy({ ...base, removeAliases: removeAliases.length || !fixName ? removeAliases : undefined, fixName });
+    }
+    if (choice === "keep") return tidy({ ...base, skip: [...base.skip, "tidy"] });
     return tidy(base);
   }
   const base = { ...cur, group: undefined, parentIds: undefined, traitTarget: undefined };
@@ -83,6 +96,7 @@ export const USES = [
 export const TABS = {
   merge: [["suggested", "Suggested"], ["renames", "StashDB names"], ["decided", "Decided"], ["all", "All"]],
   split: [["suggested", "Suggested"], ["decided", "Decided"], ["all", "All"]],
+  tidy: [["aliases", "Aliases"], ["names", "Names"], ["decided", "Decided"], ["all", "All"]],
   group: [["review", "Needs a decision"], ["suggested", "Suggested"], ["traits", "Performer traits"], ["delete", "Delete"], ["decided", "Decided"], ["all", "All"]],
 };
 
@@ -101,6 +115,11 @@ export function fromSuggestion(suggestion, decision, stage = "group") {
     if (suggestion?.action === "rename") return choose("merge", decision, "rename", { newName: suggestion.newName });
     return choose("merge", decision, "keep");
   }
+  if (stage === "tidy") {
+    return suggestion?.action === "tidy"
+      ? choose("tidy", decision, "tidy", { removeAliases: Object.keys(suggestion.removeAliases || {}), fixName: suggestion.fixName ?? undefined })
+      : choose("tidy", decision, "keep");
+  }
   if (stage === "split") {
     return suggestion?.action === "split" ? choose("split", decision, "split", { partIds: [...suggestion.partIds] }) : choose("split", decision, "keep");
   }
@@ -110,6 +129,7 @@ export function fromSuggestion(suggestion, decision, stage = "group") {
 
 /** Whether a tag shows in a stage at all: the Group stage leaves out tags that merge or split away. */
 export function inStage(stage, decision) {
+  if (stage === "tidy") return !["merge", "split", "delete"].includes(decision?.action);
   return stage !== "group" || (decision?.action !== "merge" && decision?.action !== "split");
 }
 
@@ -119,6 +139,7 @@ export function tabOf(tag, suggestion, decision, stage = "group") {
   const s = suggestion || { action: "leave", confidence: "none" };
   if (stage === "merge") return s.action === "rename" ? "renames" : s.action === "merge" ? "suggested" : null;
   if (stage === "split") return s.action === "split" ? "suggested" : null;
+  if (stage === "tidy") return s.action !== "tidy" ? null : s.removeAliases ? "aliases" : "names";
   if (s.action === "traits") return "traits";
   if (s.action === "delete") return "delete";
   if (s.confidence === "high" || s.confidence === "medium") return "suggested";
@@ -256,6 +277,12 @@ export function checks(tags, decisions, groups, stage) {
         if (end == null) add(id, "These merges go round in a circle.");
       }
     }
+    if (here("tidy") && decision.fixName !== undefined && !merged(id)) {
+      const name = String(decision.fixName || "").trim();
+      const other = name ? tags.find((t) => t.id !== id && !merged(t.id) && [t.name, ...(t.aliases || [])].some((n) => fold(n).trim() === fold(name))) : null;
+      if (!name) add(id, "Type the name.");
+      else if (other) add(id, `${other.name} is already called or aliased “${name}”.`);
+    }
     if (here("split") && decision.action === "split") {
       const raw = decision.partIds || [];
       const parts = splitParts(id, decisions);
@@ -307,11 +334,12 @@ export const STAGE_STEPS = {
   merge: ["merge", "rename"],
   split: ["split"],
   group: ["groups", "regroup", "reparent", "length", "traits", "delete"],
+  tidy: ["fixname", "aliases"],
 };
 
 export function buildSteps(plan, tags, coveGroups, stage) {
   const all = allSteps(plan, tags, coveGroups);
-  const order = stage ? STAGE_STEPS[stage] : [...STAGE_STEPS.merge, ...STAGE_STEPS.split, ...STAGE_STEPS.group];
+  const order = stage ? STAGE_STEPS[stage] : [...STAGE_STEPS.merge, ...STAGE_STEPS.split, ...STAGE_STEPS.group, ...STAGE_STEPS.tidy];
   return order.map((kind) => all.find((s) => s.kind === kind));
 }
 
@@ -395,6 +423,17 @@ function allSteps(plan, tags, coveGroups) {
     .map(([tag, d]) => ({ tagId: tag.id, name: tag.name, target: d.traitTarget || "one-female", videos: tag.videos }));
   steps.push({ kind: "traits", title: "Move performer traits", items: traits });
 
+  // Tidy: fixed names (spacing and capitals, so the old name isn't kept as an alias) and aliases to remove.
+  const stays = Object.entries(decisions).map(([id, d]) => [byId.get(Number(id)), d])
+    .filter(([tag, d]) => tag && !["merge", "split", "delete"].includes(d.action));
+  steps.push({ kind: "fixname", title: "Fix names", items: stays
+    .filter(([tag, d]) => d.fixName?.trim() && d.fixName.trim() !== tag.name)
+    .map(([tag, d]) => ({ tagId: tag.id, name: tag.name, newName: d.fixName.trim() })) });
+  steps.push({ kind: "aliases", title: "Remove aliases", items: stays
+    .map(([tag, d]) => [tag, (d.removeAliases || []).filter((a) => (tag.aliases || []).includes(a))])
+    .filter(([, remove]) => remove.length)
+    .map(([tag, remove]) => ({ tagId: tag.id, name: tag.name, remove })) });
+
   const deletes = decided.filter(([, d]) => d.action === "delete").map(([tag]) => ({ tagId: tag.id, name: tag.name, uses: uses(tag) }));
   steps.push({ kind: "delete", title: "Delete unused tags", items: deletes });
 
@@ -402,7 +441,7 @@ function allSteps(plan, tags, coveGroups) {
 }
 
 export function describeSteps(steps) {
-  const n = Object.fromEntries(["groups", "regroup", "reparent", "rename", "merge", "split", "length", "traits", "delete"].map((k) => [k, []]));
+  const n = Object.fromEntries(["groups", "regroup", "reparent", "rename", "merge", "split", "length", "traits", "delete", "fixname", "aliases"].map((k) => [k, []]));
   for (const s of steps) n[s.kind] = s.items;
   const parts = [];
   if (n.merge.length) parts.push(`merge ${plural(n.merge.reduce((a, m) => a + m.sources.length, 0), "tag")} into ${n.merge.length}`);
@@ -414,6 +453,8 @@ export function describeSteps(steps) {
   if (n.length.length) parts.push(`set a minimum segment length on ${plural(n.length.length, "tag")}`);
   if (n.traits.length) parts.push(`move ${plural(n.traits.length, "trait")} to performers`);
   if (n.delete.length) parts.push(`delete ${plural(n.delete.length, "tag")}`);
+  if (n.fixname.length) parts.push(`fix the name of ${plural(n.fixname.length, "tag")}`);
+  if (n.aliases.length) parts.push(`remove ${plural(n.aliases.reduce((a, i) => a + i.remove.length, 0), "alias", "aliases")} from ${plural(n.aliases.length, "tag")}`);
   if (!parts.length) return "Nothing to apply yet. Decide some tags above first.";
   const text = parts.join(", ");
   return text[0].toUpperCase() + text.slice(1) + ".";
@@ -567,6 +608,34 @@ export async function runStep(step, { api, record, save, progress = () => {}, st
       } catch (e) { out.problems.push(`${item.name} into ${item.parts.join(", ")}: ${e.message}`); }
       await tick();
       await save(record);
+    }
+  } else if (step.kind === "fixname") {
+    for (const item of step.items) {
+      if (stopped()) break;
+      try {
+        const current = await api("GET", `/api/tags/${item.tagId}`);
+        const had = current.aliases || [];
+        // Only spacing or capitals changed: Cove ignores case, so the old name needn't stay as an alias.
+        const same = fold(item.name).replace(/\s+/g, " ").trim() === fold(item.newName).replace(/\s+/g, " ").trim();
+        const aliases = same ? had.filter((a) => fold(a) !== fold(item.newName)) : [...had.filter((a) => fold(a) !== fold(item.newName)), item.name];
+        await api("PUT", `/api/tags/${item.tagId}`, { name: item.newName, aliases });
+        out.done.push({ tagId: item.tagId, name: current.name ?? item.name, aliases: had });
+      } catch (e) { out.problems.push(`${item.name}: ${e.message}`); }
+      await tick();
+      if (done % 20 === 0) await save(record);
+    }
+  } else if (step.kind === "aliases") {
+    for (const item of step.items) {
+      if (stopped()) break;
+      try {
+        const current = await api("GET", `/api/tags/${item.tagId}`);
+        const had = current.aliases || [];
+        const drop = new Set(item.remove.map(fold));
+        await api("PUT", `/api/tags/${item.tagId}`, { aliases: had.filter((a) => !drop.has(fold(a))) });
+        out.done.push({ tagId: item.tagId, name: item.name, aliases: had });
+      } catch (e) { out.problems.push(`${item.name}: ${e.message}`); }
+      await tick();
+      if (done % 20 === 0) await save(record);
     }
   } else if (step.kind === "length") {
     for (const part of chunks(step.items)) {
@@ -727,6 +796,10 @@ export async function undoRun(record, { api, progress = () => {} }) {
         });
         tick();
       }
+    } else if (step.kind === "fixname") {
+      for (const item of items) { await attempt(item.name, () => api("PUT", `/api/tags/${item.tagId}`, { name: item.name, aliases: item.aliases })); tick(); }
+    } else if (step.kind === "aliases") {
+      for (const item of items) { await attempt(item.name, () => api("PUT", `/api/tags/${item.tagId}`, { aliases: item.aliases })); tick(); }
     } else if (step.kind === "rename") {
       for (const item of items) { await attempt(item.name, () => api("PUT", `/api/tags/${item.tagId}`, { name: item.name, aliases: item.aliases })); tick(); }
     } else if (step.kind === "reparent") {

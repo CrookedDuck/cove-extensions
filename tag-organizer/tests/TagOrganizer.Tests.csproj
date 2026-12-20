@@ -10,7 +10,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../src/Model.cs;../src/Defaults.cs;../src/Suggester.cs;../src/Records.cs;../src/StashDbClient.cs" />
+    <Compile Include="../src/Model.cs;../src/Defaults.cs;../src/Suggester.cs;../src/Records.cs;../src/StashDbClient.cs;../src/Tidy.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Cove.Sdk" Version="1.7.0" />
