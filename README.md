@@ -55,6 +55,28 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 
 Upload `segment-count/artifacts/SegmentCount.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test segment-count/tests` and `npm test --prefix segment-count/frontend`.
 
+## DVD Shelf
+
+**DVD Shelf** shows groups as a DVD collection. Each group card keeps Cove's card (title, date, counts) and draws its cover in a portrait case with a spine and a plastic shine, with a soft shadow beneath it. The running time sits on the cover like the duration on a video card: the group's own duration, or the length of its videos and video ranges added up. When a group has a back cover, the case turns over to it while the pointer is on the card. A group without a cover gets a plain sleeve with its name.
+
+The cases show on every group card Cove draws, on the Groups page and elsewhere. The disc button in the Groups toolbar turns them on and off. Under **Settings → My Settings → Lists & Cards → DVD Shelf** (`/settings/dvd-shelf`):
+
+- **Case**: DVD (black, 135 × 190 mm), Blu-ray (blue, with the band on top, 128 × 160 mm), Clear, or a case in the theme's accent colour.
+- **Fit more cases in a row** (on by default) makes the cases about a third narrower than Cove's card size, which groups share with videos. The card size slider still scales them. With infinite scroll, or more than 100 groups on one page, Cove lays the rows out itself and the cases keep Cove's card size.
+- **Show the back cover on hover** and **Show the running time on the cover**.
+
+The settings are saved in the browser. The back cover only loads once the pointer reaches the card. The cards on a page ask for their back covers and running times together, in one request (`POST /api/extensions/io.github.crookedduck.dvd-shelf/groups`, which needs the groups read permission).
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./dvd-shelf/package.sh
+```
+
+Upload `dvd-shelf/artifacts/DvdShelf.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test dvd-shelf/tests` and `npm test --prefix dvd-shelf/frontend`.
+
 ## Send to Cadence
 
 **Send to Cadence** adds a button to a video's toolbar and a bulk action for selected videos. The videos appear in [Cadence Studio](https://github.com/CrookedDuck/cadence-studio)'s Video Library under **Sent from Cove**, ready to analyze or to link to a Project. Needs Cove 1.7.0 or newer.
