@@ -1,0 +1,224 @@
+diff --git a/docs-site/src/content/docs/docs/developer/extensions/ui-extension-points.mdx b/docs-site/src/content/docs/docs/developer/extensions/ui-extension-points.mdx
+index bae44be..dc2b3c9 100644
+--- a/docs-site/src/content/docs/docs/developer/extensions/ui-extension-points.mdx
++++ b/docs-site/src/content/docs/docs/developer/extensions/ui-extension-points.mdx
+@@ -183,7 +183,7 @@ Video renders contributed tabs after its built-in history tab and ignores `Order
+ | `Key` | Stable route segment and tab key. |
+ | `Label`, `Description` | Navigation and page copy. |
+ | `Icon` | Optional icon name. Supported normalized values are `database`, `download`, `filetext`, `folderopen`, `harddrive`, `history`, `info`, `keyboard`, `keyround`, `layers`, `monitor`, `playcircle`, `plug`, `scrolltext`, `search`, `searchcode`, `server`, `shield`, `upload`, `usercog`, and `users`; unknown values fall back to `plug`. |
+-| `ParentTabKey` | Nests the tab beneath another contributed settings tab. |
++| `ParentTabKey` | Where the tab goes in the settings nav. A group key (`my-settings`, `library`, `operations`, `data-sources`, `security-access`, `server`, `system-info`) puts it in that group. A built-in tab key (such as `operations-duplicates`) or another contributed tab nests it beneath that tab, in that tab's group. Left out or unknown, the tab goes in the Extensions group. |
+ | `SearchKeywords`, `Aliases` | Makes settings search and alternate URLs easier to discover. |
+ | `Layout` | `Panels` wraps contributions in cards; `Page` gives panels a full-width canvas. |
+ | `Order` | Positions the tab within the Extensions group. |
+diff --git a/src/Cove.Plugins/IExtension.cs b/src/Cove.Plugins/IExtension.cs
+index d43f812..28c8e7b 100644
+--- a/src/Cove.Plugins/IExtension.cs
++++ b/src/Cove.Plugins/IExtension.cs
+@@ -980,8 +980,9 @@ public enum SettingsTabLayout
+ }
+ 
+ /// <summary>
+-/// A dedicated tab rendered in the host's Extensions settings group.
+-/// The key also acts as the route segment after /settings/.
++/// A dedicated tab rendered in the host's settings nav: in the Extensions group, or in the group
++/// ParentTabKey names (a group key such as "data-sources", or a tab whose group it joins and
++/// beneath which it is nested). The key also acts as the route segment after /settings/.
+ /// </summary>
+ public record UISettingsTab(
+     string Key,
+diff --git a/ui/src/pages/SettingsPage.tsx b/ui/src/pages/SettingsPage.tsx
+index 0d9831b..de796db 100644
+--- a/ui/src/pages/SettingsPage.tsx
++++ b/ui/src/pages/SettingsPage.tsx
+@@ -373,6 +373,28 @@ const settingsTabGroups: SettingsTabGroupDefinition[] = [
+ const settingsGroupKeyByTab = new Map<BuiltInSettingsTab, SettingsTabGroupKey>(
+   settingsTabGroups.flatMap((group) => group.tabs.map((tab) => [tab, group.key] as const)),
+ );
++const settingsGroupKeys = new Set<string>(settingsTabGroups.map((group) => group.key));
++
++/**
++ * The nav group an extension's settings tab goes in. Its parentTabKey may name a built-in group
++ * ("data-sources"), a built-in tab ("operations-duplicates", the tab is nested beneath it) or another
++ * extension tab (it follows that tab). Anything else keeps the tab in the Extensions group.
++ */
++export function resolveExtensionSettingsTabGroup(
++  parentTabKey: string | undefined,
++  extensionParentKeyByTab: ReadonlyMap<string, string | undefined>,
++): SettingsTabGroupKey {
++  const seen = new Set<string>();
++  let parent = parentTabKey?.toLowerCase();
++  while (parent && !seen.has(parent)) {
++    seen.add(parent);
++    if (settingsGroupKeys.has(parent)) return parent as SettingsTabGroupKey;
++    const builtInGroup = settingsGroupKeyByTab.get(parent as BuiltInSettingsTab);
++    if (builtInGroup) return builtInGroup;
++    parent = extensionParentKeyByTab.get(parent);
++  }
++  return "extensions";
++}
+ const settingsTabCanonicalPaths: Partial<Record<BuiltInSettingsTab, string>> = {
+   "my-account": "/settings/my/account",
+   "my-appearance-theme": "/settings/my/interface",
+@@ -1451,7 +1473,10 @@ export function SettingsPage() {
+   const allTabByKey = useMemo(() => new Map(allTabs.map((tab) => [tab.key, tab] as const)), [allTabs]);
+   const resolvedSettingsGroupKeyByTab = useMemo(() => {
+     const nextMap = new Map<SettingsTab, SettingsTabGroupKey>(settingsGroupKeyByTab);
+-    extensionSettingsTabs.forEach((tab) => nextMap.set(tab.key, "extensions"));
++    const parentKeyByTab = new Map(extensionSettingsTabs.map((tab) => [tab.key, tab.parentTabKey] as const));
++    extensionSettingsTabs.forEach((tab) =>
++      nextMap.set(tab.key, resolveExtensionSettingsTabGroup(tab.parentTabKey, parentKeyByTab)),
++    );
+     return nextMap;
+   }, [extensionSettingsTabs]);
+   const queryClient = useQueryClient();
+@@ -1920,12 +1945,17 @@ export function SettingsPage() {
+           .map((tabKey) => tabByKey.get(tabKey))
+           .filter((tab): tab is BuiltInSettingsTabDefinition => !!tab);
+ 
++        const groupExtensionTabs = visibleExtensionSettingsTabs.filter(
++          (tab) => resolvedSettingsGroupKeyByTab.get(tab.key) === group.key,
++        );
++        // Extension tabs sort by order among the Extensions group's own tabs; in the other groups
++        // they follow the built-in tabs.
+         const mergedTabs =
+           group.key === "extensions"
+-            ? [...builtInGroupTabs, ...visibleExtensionSettingsTabs].sort(
++            ? [...builtInGroupTabs, ...groupExtensionTabs].sort(
+                 (left, right) => (left.order ?? 100) - (right.order ?? 100) || left.label.localeCompare(right.label),
+               )
+-            : builtInGroupTabs;
++            : [...builtInGroupTabs, ...groupExtensionTabs];
+ 
+         return {
+           ...group,
+@@ -1933,7 +1963,7 @@ export function SettingsPage() {
+         };
+       })
+       .filter((group) => group.tabs.length > 0);
+-  }, [visibleExtensionSettingsTabs, visibleTabs]);
++  }, [resolvedSettingsGroupKeyByTab, visibleExtensionSettingsTabs, visibleTabs]);
+ 
+   const settingsSearchResults = useMemo(() => {
+     const query = settingsSearch.trim().toLowerCase();
+diff --git a/ui/src/test/ExtensionSettingsTabGroup.test.ts b/ui/src/test/ExtensionSettingsTabGroup.test.ts
+new file mode 100644
+index 0000000..04283bd
+--- /dev/null
++++ b/ui/src/test/ExtensionSettingsTabGroup.test.ts
+@@ -0,0 +1,33 @@
++import { describe, expect, it } from "vitest";
++import { resolveExtensionSettingsTabGroup } from "../pages/SettingsPage";
++
++describe("resolveExtensionSettingsTabGroup", () => {
++  const none = new Map<string, string | undefined>();
++
++  it("keeps a tab without a parent in Extensions", () => {
++    expect(resolveExtensionSettingsTabGroup(undefined, none)).toBe("extensions");
++    expect(resolveExtensionSettingsTabGroup("no-such-tab", none)).toBe("extensions");
++  });
++
++  it("puts a tab in the group its parentTabKey names", () => {
++    expect(resolveExtensionSettingsTabGroup("data-sources", none)).toBe("data-sources");
++    expect(resolveExtensionSettingsTabGroup("Library", none)).toBe("library");
++  });
++
++  it("puts a tab in the group of the built-in tab it nests under", () => {
++    expect(resolveExtensionSettingsTabGroup("operations-duplicates", none)).toBe("operations");
++    expect(resolveExtensionSettingsTabGroup("my-lists-wall", none)).toBe("my-settings");
++  });
++
++  it("follows a parent extension tab, and stops on a loop", () => {
++    const parents = new Map<string, string | undefined>([
++      ["tag-organizer", "data-sources"],
++      ["tag-tools", "tag-organizer"],
++      ["a", "b"],
++      ["b", "a"],
++    ]);
++    expect(resolveExtensionSettingsTabGroup("tag-organizer", parents)).toBe("data-sources");
++    expect(resolveExtensionSettingsTabGroup("tag-tools", parents)).toBe("data-sources");
++    expect(resolveExtensionSettingsTabGroup("a", parents)).toBe("extensions");
++  });
++});
+diff --git a/ui/src/test/ExtensionSettingsTabNav.test.tsx b/ui/src/test/ExtensionSettingsTabNav.test.tsx
+new file mode 100644
+index 0000000..8662b34
+--- /dev/null
++++ b/ui/src/test/ExtensionSettingsTabNav.test.tsx
+@@ -0,0 +1,76 @@
++import { QueryClientProvider } from "@tanstack/react-query";
++import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { SettingsPage } from "../pages/SettingsPage";
++import { createAppQueryClient } from "../queryClient";
++
++vi.mock("../state/AppConfigContext", () => {
++  const config = {
++    covePaths: [],
++    scraping: { scraperDirectories: [], metadataServers: [] },
++    ui: {},
++    security: { enabled: false, allowAnonymousShareLinks: true },
++    interface: { menuItems: [] },
++    videoExtensions: [],
++    imageExtensions: [],
++    galleryExtensions: [],
++    excludePatterns: [],
++    excludeImagePatterns: [],
++    excludeGalleryPatterns: [],
++    galleryCoverRegex: "",
++  };
++  return { useAppConfig: () => ({ config, configLoading: false, statusLoading: false }) };
++});
++
++vi.mock("../auth/AuthContext", () => {
++  const hasPermission = () => true;
++  return { useAuth: () => ({ authEnabled: false, user: null, refreshMe: async () => {}, hasPermission }) };
++});
++
++vi.mock("../extensions/ExtensionLoader", () => {
++  const extensions = {
++    settingsTabs: [
++      { key: "tag-organizer", label: "Tag Organizer", extensionId: "x.tags", order: 292, parentTabKey: "data-sources" },
++      { key: "image-duplicates", label: "Image Duplicates", extensionId: "x.dupes", order: 292, parentTabKey: "operations-duplicates" },
++      { key: "cadence-send", label: "Send to Cadence", extensionId: "x.cadence", order: 100 },
++    ],
++    loaded: true,
++    getSettingsPanelsForTab: () => [],
++    resolveComponent: () => null,
++  };
++  return { useExtensions: () => extensions };
++});
++
++
++afterEach(() => {
++  cleanup();
++  localStorage.clear();
++});
++
++/** The nav group's button and the labels of the tabs shown below it once it is open. */
++function openGroup(label: string) {
++  const button = screen.getAllByRole("button", { name: label }).find((b) => b.closest("nav"))!;
++  if (!button.nextElementSibling) fireEvent.click(button);
++  return within(button.parentElement!.querySelector(":scope > div") as HTMLElement)
++    .getAllByRole("button")
++    .map((b) => b.textContent);
++}
++
++describe("extension settings tabs in the nav", () => {
++  it("go in the group or under the built-in tab their parentTabKey names", async () => {
++    window.history.replaceState({}, "", "/settings/my/account");
++    const queryClient = createAppQueryClient();
++    render(
++      <QueryClientProvider client={queryClient}>
++        <SettingsPage />
++      </QueryClientProvider>,
++    );
++    await screen.findAllByText("Data Sources & Data");
++    expect(openGroup("Data Sources & Data")).toContain("Tag Organizer");
++    expect(openGroup("Operations")).toEqual(expect.arrayContaining(["Duplicates", "Image Duplicates"]));
++    const extensions = openGroup("Extensions");
++    expect(extensions).toContain("Send to Cadence");
++    expect(extensions).not.toContain("Tag Organizer");
++    expect(extensions).not.toContain("Image Duplicates");
++  });
++});

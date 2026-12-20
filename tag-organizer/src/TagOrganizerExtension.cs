@@ -44,7 +44,7 @@ public sealed class TagOrganizerExtension : FullExtensionBase
     }
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
-        .AddSettingsTab(SettingsTab, "Tag Organizer", SettingsTabLayout.Page, order: 292, icon: "tags",
+        .AddSettingsTab(SettingsTab, "Tag Organizer", SettingsTabLayout.Page, order: 292, icon: "tags", parentTabKey: "data-sources",
             description: "Sort your tags into groups such as Acts, Positions and Location, merge spellings, and move performer traits to performers.",
             searchKeywords: ["tags", "tag groups", "organize", "merge", "aliases", "stashdb", "categories", "parents", "hierarchy"])
         .AddSettingsSection(SettingsTab, "Tag Organizer", "TagOrganizerPage", id: "tag-organizer-page")

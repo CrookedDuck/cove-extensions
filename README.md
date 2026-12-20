@@ -1,5 +1,10 @@
 # Cove extensions
 
+## Where the settings live
+
+Each extension's settings tab names the Settings group it belongs in (`parentTabKey`). Cove only honours that with [`patches/cove-settings-nav-groups.patch`](patches/cove-settings-nav-groups.patch) applied to a Cove checkout (`git apply`, made against Cove `dae02df`); without it every tab stays under **Settings → Extensions**, as before. The URL (`/settings/<extension>`) is the same either way.
+
+
 ## Segment Cleanup
 
 After installing **Segment Cleanup**, open **Settings → Extensions → Segment Cleanup** (`/settings/segment-cleanup`). The entry appears while the extension is enabled. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
@@ -216,7 +221,7 @@ Upload `ai-server-setup/artifacts/AiServerSetup.zip` through **Install from ZIP*
 
 ## Tag Organizer
 
-**Tag Organizer** sorts your tags into groups such as Acts, Positions, Location and Music, merges spellings of the same tag, and moves lasting performer traits (tattoos, hair colour) from videos to their performers. Open **Settings → Extensions → Tag Organizer** (`/settings/tag-organizer`). Nothing changes in Cove until you apply, and every run can be undone.
+**Tag Organizer** sorts your tags into groups such as Acts, Positions, Location and Music, merges spellings of the same tag, and moves lasting performer traits (tattoos, hair colour) from videos to their performers. Open **Settings → Data Sources & Data → Tag Organizer** (`/settings/tag-organizer`). Cove versions without the settings-nav change in [`patches/cove-settings-nav-groups.patch`](patches/cove-settings-nav-groups.patch) still list it under **Settings → Extensions**. Nothing changes in Cove until you apply, and every run can be undone.
 
 The page works in four steps, each reviewed and applied on its own, because merging first gives the later steps the tags that stay. After each apply Cove is scanned again.
 
