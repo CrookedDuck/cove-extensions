@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Distro-built .NET SDKs (Fedora, Arch, Ubuntu…) ship without prune data for the ASP.NET Core
+         framework reference and fail restore with NETSDK1226. Nothing here depends on that data. -->
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The rules, the ffmpeg plans and the file check have no Cove dependency, so the tests compile them directly. -->
+    <Compile Include="../src/Playability.cs" Link="Playability.cs" />
+    <Compile Include="../src/ConversionPlan.cs" Link="ConversionPlan.cs" />
+    <Compile Include="../src/Ffmpeg.cs" Link="Ffmpeg.cs" />
+    <Compile Include="../src/FileCheck.cs" Link="FileCheck.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+</Project>

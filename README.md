@@ -8,7 +8,7 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 | --- | --- |
 | Path Parser, Tag Organizer, AI Server Setup | Data Sources & Data |
 | Image Duplicates | Operations, beneath Duplicates |
-| Segment Cleanup | Operations, beneath Maintenance |
+| Segment Cleanup, Video Check | Operations, beneath Maintenance |
 | Gallery Organizer | Library |
 | Segment Count | My Settings, beneath Lists & Cards |
 | Send to Cadence | Extensions |
@@ -36,6 +36,45 @@ Clone [Cove](https://github.com/yourcove/cove) into a sibling directory named `c
 ```
 
 Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install from ZIP** option.
+
+## Video Check
+
+**Video Check** finds videos that the browser can't play on Direct, so the player has to transcode them while you watch, and converts them to MP4 files that play straight away, like Stash's transcode task. It also finds damaged and very low quality files so that you can remove them. Open **Settings → Operations → Maintenance → Video Check** (`/settings/video-check`) and press **Check library**.
+
+A video needs converting when its file is:
+
+- **Copy into MP4**: in a container the browser can't open (AVI, MKV, FLV…) with a picture and sound it can play. The streams are copied into an MP4 without re-encoding. This is lossless and takes seconds.
+- **Convert the sound**: AC-3, E-AC-3, DTS, TrueHD, WMA, MP2 or PCM sound. Cove's player starts AC-3, DTS and TrueHD on Direct and plays them with no sound. The picture is copied and the sound becomes AAC.
+- **Re-encode**: a picture the browser can't decode, such as Windows Media, DivX/Xvid, MPEG-2, VC-1, Motion JPEG or 10-bit H.264. The picture is re-encoded to 8-bit H.264 at the quality you set, with x264 or a GPU encoder (NVENC, Quick Sync, AMF, VideoToolbox).
+
+H.264, VP8, VP9 and AV1 in MP4, MOV or WebM play. HEVC and MKV play in some browsers only; tick **HEVC (H.265) plays in my browsers** or **MKV files play in my browsers** if they play on Direct for you. The rules follow Cove's own player (`ui/src/utils/directPlayCapability.ts`).
+
+The convert job writes the MP4 next to the original (same name, or `name.web.mp4` if that is taken), checks its length and streams, and adds it to the same video. Cove then makes it the video's primary file only when it shows the same footage (length and perceptual hash), so covers, previews, sprites, markers and segments stay valid. With **Delete the original after converting** (on by default) the original is then deleted from disk; otherwise it stays as an extra file. If Cove declines the swap, both files stay on the video and the job says why; converting again tries the attached MP4 instead of making another copy.
+
+To automate it:
+
+- **Convert new videos after each scan** converts what a scan adds, in a job that starts after the scan.
+- **Convert videos the browser can't play** and **Check video files for damage** are listed with Cove's other tasks, so they can run on a schedule.
+
+**Damaged and very low quality** lists:
+
+- files Cove could not read when it made their covers, or with no picture or length;
+- files the file check finds damaged. The quick check decodes a few seconds at the start, middle and end of each file, which finds broken files and downloads that stop early. **Every frame** decodes the whole file. Results are kept per file and checked again when the file changes;
+- files with fewer lines than the limit (360 by default; the shorter side, so portrait videos count) or fewer bits per pixel than the limit (0.02 in H.264 terms, weighted for HEVC, VP9 and AV1).
+
+Damaged videos are selected for you; low quality ones are not. Tick the confirmation and press **Delete** to remove the selected videos from Cove and their files from disk, with Cove's own video delete.
+
+Needs ffmpeg and ffprobe (Cove's configured paths, or on `PATH`) and Cove 1.7.0 or newer.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./video-check/package.sh
+```
+
+Upload `video-check/artifacts/VideoCheck.zip` through **Install from ZIP**. Tests: `dotnet test video-check/tests` (the ffmpeg tests run when ffmpeg is installed) and `npm test --prefix video-check/frontend`.
 
 ## Segment Count
 
