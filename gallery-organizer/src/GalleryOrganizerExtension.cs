@@ -53,7 +53,7 @@ public sealed class GalleryOrganizerExtension : FullExtensionBase
         .AddSlot("gallery-detail-actions", "GalleryOrganizerButton", order: 60)
         .AddAction("organize-selected-galleries", "Copy to images and move", "bulk", Galleries,
             icon: "folder-input", apiEndpoint: RouteBase + "/run", handlerName: null, order: 60, requiredPermission: Permissions.FilesWrite)
-        .AddSettingsTab(SettingsTab, "Gallery Organizer", SettingsTabLayout.Page, order: 291, icon: "folder-input",
+        .AddSettingsTab(SettingsTab, "Gallery Organizer", SettingsTabLayout.Page, order: 291, icon: "folder-input", parentTabKey: "library",
             description: "Copy each gallery's details to its images and move the images into a folder named after the gallery.",
             searchKeywords: ["gallery", "folder", "move", "organize", "copy", "metadata", "performers", "tags", "studio", "images", "template"])
         .AddSettingsSection(SettingsTab, "Gallery Organizer", "GalleryOrganizerPage", id: "gallery-organizer-page")

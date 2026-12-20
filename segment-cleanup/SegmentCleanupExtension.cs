@@ -17,12 +17,12 @@ public sealed class SegmentCleanupExtension : IExtension, IUIExtension
 
     private const string SettingsTab = "segment-cleanup";
 
-    // Its own entry under Settings → Extensions (route /settings/segment-cleanup),
+    // Its own entry under Settings → Operations, beneath Maintenance (route /settings/segment-cleanup),
     // holding the panel, instead of a panel below the installed-extension list.
     public UIManifest GetUIManifest() => new()
     {
         SettingsTabs = [new UISettingsTab(
-            SettingsTab, Name, Id, Order: 280, Icon: "layers",
+            SettingsTab, Name, Id, Order: 280, Icon: "layers", ParentTabKey: "operations-maintenance",
             Description: "Preview and repair video segment timestamps.")],
         SettingsPanels = [new UISettingsPanel(
             $"{Id}:settings", Name, Id, "SegmentCleanupPanel", 280, SettingsTab)]

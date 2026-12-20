@@ -4,10 +4,21 @@
 
 Each extension's settings tab names the Settings group it belongs in (`parentTabKey`). Cove only honours that with [`patches/cove-settings-nav-groups.patch`](patches/cove-settings-nav-groups.patch) applied to a Cove checkout (`git apply`, made against Cove `dae02df`); without it every tab stays under **Settings → Extensions**, as before. The URL (`/settings/<extension>`) is the same either way.
 
+| Extension | Settings group |
+| --- | --- |
+| Path Parser, Tag Organizer, AI Server Setup | Data Sources & Data |
+| Image Duplicates | Operations, beneath Duplicates |
+| Segment Cleanup | Operations, beneath Maintenance |
+| Gallery Organizer | Library |
+| Segment Count | My Settings, beneath Lists & Cards |
+| Send to Cadence | Extensions |
+
+The paths below give the patched layout.
+
 
 ## Segment Cleanup
 
-After installing **Segment Cleanup**, open **Settings → Extensions → Segment Cleanup** (`/settings/segment-cleanup`). The entry appears while the extension is enabled. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
+After installing **Segment Cleanup**, open **Settings → Operations → Maintenance → Segment Cleanup** (`/settings/segment-cleanup`). The entry appears while the extension is enabled. Enter specific video IDs or leave the field blank to scan the library for videos with segments.
 
 The preview shows these actions:
 
@@ -30,7 +41,7 @@ Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install f
 
 **Segment Count** shows how many segments a video has on its card, in the row with the performer and tag counts, the way Stash shows a scene's markers. Hover the count (or tap it) to list the segments by start time, with their title or tag, and click one to play the video from there. The list shows the first 50; the count covers all of them. Videos without segments show no count.
 
-Face detections are left out of the count, because face detection can add hundreds of segments to one video. Tick **Count face detections too** under **Settings → Extensions → Segment Count** (`/settings/segment-count`) to include them. The setting is saved in the browser.
+Face detections are left out of the count, because face detection can add hundreds of segments to one video. Tick **Count face detections too** under **Settings → My Settings → Lists & Cards → Segment Count** (`/settings/segment-count`) to include them. The setting is saved in the browser.
 
 The cards on a page ask for their counts together, in one request to the extension (`POST /api/extensions/io.github.crookedduck.segment-count/videos`, which needs the videos and segments read permissions). Counts are kept for a minute, so a new segment shows up on the card within a minute or after a reload.
 
@@ -96,7 +107,7 @@ IMAGE_ROOT/performers/PERFORMER_NAME/[any folders…]/[file]
 
 By default it only fills empty fields, adds performers but never removes them, and skips items marked organized.
 
-Open **Settings → Extensions → Path Parser** (`/settings/path-parser`) to save the settings and preview what would change. **Save and preview** reads every gallery (or image) below a performers folder, with a progress bar and a Stop button, and says how many matched and what will change. Each row shows the item's path and every field before and after, the old value crossed out above the new one. Tabs split the rows into Will change, Unknown performer folder, Skipped (`.noscan` or organized) and Nothing to do, and a filter narrows them by folder, file or title. Every row that changes has a checkbox, ticked to start with; untick the ones to leave alone, or use the box in the header to tick or untick every row in the current tab and filter. **Apply** fills in the ticked items that the tab and filter leave on screen. It also adds a **Fill in images and galleries from their folders** task. With **Fill in new items after each scan** turned on, it handles new images and galleries a few seconds after a scan adds them.
+Open **Settings → Data Sources & Data → Path Parser** (`/settings/path-parser`) to save the settings and preview what would change. **Save and preview** reads every gallery (or image) below a performers folder, with a progress bar and a Stop button, and says how many matched and what will change. Each row shows the item's path and every field before and after, the old value crossed out above the new one. Tabs split the rows into Will change, Unknown performer folder, Skipped (`.noscan` or organized) and Nothing to do, and a filter narrows them by folder, file or title. Every row that changes has a checkbox, ticked to start with; untick the ones to leave alone, or use the box in the header to tick or untick every row in the current tab and filter. **Apply** fills in the ticked items that the tab and filter leave on screen. It also adds a **Fill in images and galleries from their folders** task. With **Fill in new items after each scan** turned on, it handles new images and galleries a few seconds after a scan adds them.
 
 Note: a scan exclude pattern of `**/.noscan` only skips the `.noscan` file itself. Cove still imports the images next to it. To keep a folder out of Cove entirely, put a `.coveignore` file with the line `*` in it.
 
@@ -121,7 +132,7 @@ Either step can be turned off. It runs only when you press it:
 
 - **On a gallery's page**, press **Copy & move** next to **Edit**.
 - **In the galleries list**, select galleries and press **Copy to images and move** in the selection bar.
-- **Under Settings → Extensions → Gallery Organizer** (`/settings/gallery-organizer`), press **Save and preview**, then **Apply to … galleries**.
+- **Under Settings → Library → Gallery Organizer** (`/settings/gallery-organizer`), press **Save and preview**, then **Apply to … galleries**.
 
 **The preview** checks every matching gallery and shows its progress as it goes (`Checked 150 of 430 galleries…`). It starts with the totals: how many galleries matched (and how many Cove has in all), how many will change, how many images get details and how many files move, and how many lack a value the template needs or need attention. Tabs with counts (**Will change**, **Needs attention**, **Missing a value**, **Nothing to do**) and a filter by name or folder narrow the list. Each row shows how many images get details and the gallery's folder now, crossed out, above its new folder. **Show files** lists example file moves and every file that stays behind, with the reason. **Apply** works through the galleries that will change in batches, with a progress bar, and records them as one run for Undo.
 
@@ -160,7 +171,7 @@ Upload `gallery-organizer/artifacts/GalleryOrganizer.zip` through **Install from
 
 **Image Duplicates** finds images that look the same and keeps the best copy of each. Cove's own Duplicate Finder only covers videos. This extension compares the perceptual hashes Cove already stores for images, so it finds copies that were resized, recompressed, saved in another format or slightly cropped. Images without a hash are not compared. The page says how many there are and has a button that starts Cove's **Generate → Image perceptual hashes** job.
 
-Open **Settings → Extensions → Image Duplicates** (`/settings/image-duplicates`), pick how alike the copies must be and press **Find duplicates**:
+Open **Settings → Operations → Duplicates → Image Duplicates** (`/settings/image-duplicates`), pick how alike the copies must be and press **Find duplicates**:
 
 - **Exact** (same hash), **Very close** (up to 4 bits apart, the default), **Close** (8 bits: lightly edited copies too) or **Loose** (12 bits: expect similar shots that aren't copies).
 - **Compare details** (on by default) takes a second look at every match. The 64-bit hash only sees an 8 × 8 summary of the picture, so two shots of the same pose with a different facial expression or a moved hand often share a hash. The check shrinks both images to 96 × 96 grey pixels with the ffmpeg Cove already uses and compares them in small overlapping blocks, ignoring brightness and contrast. Resized, recompressed and converted copies pass; a changed mouth or eye doesn't. A watermark or a crop changes a block too, so turn the check off to find those copies. Images inside zips are matched by their hash alone.
@@ -189,7 +200,7 @@ Upload `image-duplicates/artifacts/ImageDuplicates.zip` through **Install from Z
 
 ## AI Server Setup
 
-**AI Server Setup** gets the AI server running that skier233's [AI extensions](https://github.com/skier233/AI.Extensions) (AI Core, AI Faces, AI Tagging, AI Visual…) send media to ([nsfw_ai_model_server](https://github.com/skier233/nsfw_ai_model_server)), and points AI Core at it. Open **Settings → Extensions → AI Server Setup** (`/settings/ai-server-setup`). AI Core must be installed. The page has two tabs.
+**AI Server Setup** gets the AI server running that skier233's [AI extensions](https://github.com/skier233/AI.Extensions) (AI Core, AI Faces, AI Tagging, AI Visual…) send media to ([nsfw_ai_model_server](https://github.com/skier233/nsfw_ai_model_server)), and points AI Core at it. Open **Settings → Data Sources & Data → AI Server Setup** (`/settings/ai-server-setup`). AI Core must be installed. The page has two tabs.
 
 ### Rented GPU (vast.ai)
 
@@ -221,7 +232,7 @@ Upload `ai-server-setup/artifacts/AiServerSetup.zip` through **Install from ZIP*
 
 ## Tag Organizer
 
-**Tag Organizer** sorts your tags into groups such as Acts, Positions, Location and Music, merges spellings of the same tag, and moves lasting performer traits (tattoos, hair colour) from videos to their performers. Open **Settings → Data Sources & Data → Tag Organizer** (`/settings/tag-organizer`). Cove versions without the settings-nav change in [`patches/cove-settings-nav-groups.patch`](patches/cove-settings-nav-groups.patch) still list it under **Settings → Extensions**. Nothing changes in Cove until you apply, and every run can be undone.
+**Tag Organizer** sorts your tags into groups such as Acts, Positions, Location and Music, merges spellings of the same tag, and moves lasting performer traits (tattoos, hair colour) from videos to their performers. Open **Settings → Data Sources & Data → Tag Organizer** (`/settings/tag-organizer`). Nothing changes in Cove until you apply, and every run can be undone.
 
 The page works in four steps, each reviewed and applied on its own, because merging first gives the later steps the tags that stay. After each apply Cove is scanned again.
 

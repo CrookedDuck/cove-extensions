@@ -49,7 +49,7 @@ public sealed class ImageDuplicatesExtension : FullExtensionBase
     }
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
-        .AddSettingsTab(SettingsTab, "Image Duplicates", SettingsTabLayout.Page, order: 292, icon: "copy",
+        .AddSettingsTab(SettingsTab, "Image Duplicates", SettingsTabLayout.Page, order: 292, icon: "copy", parentTabKey: "operations-duplicates",
             description: "Find images that look the same and keep the best copy.",
             searchKeywords: ["duplicate", "duplicates", "dedupe", "phash", "perceptual", "similar", "images", "copies"])
         .AddSettingsSection(SettingsTab, "Image Duplicates", "ImageDuplicatesPage", id: "image-duplicates-page")

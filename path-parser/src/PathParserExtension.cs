@@ -48,7 +48,7 @@ public sealed class PathParserExtension : FullExtensionBase
     }
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
-        .AddSettingsTab(SettingsTab, "Path Parser", SettingsTabLayout.Page, order: 290, icon: "folder-tree",
+        .AddSettingsTab(SettingsTab, "Path Parser", SettingsTabLayout.Page, order: 290, icon: "folder-tree", parentTabKey: "data-sources",
             description: "Fill in image and gallery titles, dates, studios and performers from their folders.",
             searchKeywords: ["path", "folder", "filename", "parser", "title", "performer", "gallery", "noscan"])
         .AddSettingsSection(SettingsTab, "Path Parser", "PathParserPage", id: "path-parser-page")
