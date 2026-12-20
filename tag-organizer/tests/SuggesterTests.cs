@@ -283,4 +283,28 @@ public class SplitTests
         Assert.Equal("location", s[2].Group);
         Assert.Equal("positions", s[3].Group);
     }
+
+    [Fact]
+    public void Merges_use_stashdb_names()
+    {
+        var stash = new StashCache { Tags = [new StashTag("c", "Cowgirl", ["Riding", "Girl on Top"], "Position", null), new StashTag("d", "Doggy Style", ["Doggystyle"], "Position", null)] };
+        var m = Suggester.Merges([Tag(1, "riding", videos: 9), Tag(2, "girl-on-top", videos: 3), Tag(3, "doggystyle", videos: 20), Tag(4, "Doggy Style", videos: 2), Tag(5, "Kissing")], stash);
+        // Two names StashDB has for Cowgirl merge, and the tag that stays takes StashDB's name.
+        Assert.Equal(("merge", 1), (m[2].Action, m[2].TargetId));
+        Assert.Equal(("rename", "Cowgirl"), (m[1].Action, m[1].NewName));
+        // The tag already named as StashDB names it stays, though it has fewer videos.
+        Assert.Equal(("merge", 4), (m[3].Action, m[3].TargetId));
+        Assert.False(m.ContainsKey(4));
+        Assert.False(m.ContainsKey(5));
+    }
+
+    [Fact]
+    public void Tags_linked_to_different_stashdb_tags_never_merge()
+    {
+        var stash = new StashCache { Tags = [new StashTag("a", "Cum on Face", [], "Cumshot", null), new StashTag("b", "Cum-on-face", [], "Cumshot", null)] };
+        var m = Suggester.Merges([Tag(1, "Cum on Face", stashId: "a"), Tag(2, "Cum-on-face", stashId: "b"), Tag(3, "cum on face!")], stash);
+        Assert.False(m.ContainsKey(1));
+        Assert.False(m.ContainsKey(2));
+        Assert.Equal(("merge", 1), (m[3].Action, m[3].TargetId));
+    }
 }

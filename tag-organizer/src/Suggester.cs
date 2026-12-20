@@ -63,25 +63,115 @@ public static class Suggester
 {
     public const string High = "high", Medium = "medium", Low = "low", None = "none";
 
+    /// <summary>One suggestion per tag, the first stage that has one: merge, then split, then group.</summary>
     public static Dictionary<int, Suggestion> Suggest(IReadOnlyList<TagRow> rows, Plan plan, StashCache? stash)
+    {
+        var all = SuggestAll(rows, plan, stash);
+        return rows.ToDictionary(r => r.Id, r =>
+            all.Merge.TryGetValue(r.Id, out var m) && m.Action == "merge" ? m
+            : all.Split.TryGetValue(r.Id, out var sp) ? sp
+            : all.Group[r.Id]);
+    }
+
+    /// <summary>The suggestions of each stage: merges and StashDB names, splits, and groups.</summary>
+    public static StageSuggestions SuggestAll(IReadOnlyList<TagRow> rows, Plan plan, StashCache? stash)
+    {
+        var merge = Merges(rows, stash);
+        var group = Groups(rows, plan, stash);
+        var split = Splits(rows, merge, group, plan.Groups.ToDictionary(g => g.Key, g => g.Name));
+        return new StageSuggestions(merge, split, group);
+    }
+
+    /// <summary>
+    /// Tags that are one tag: the same spelling (names and aliases, ignoring case, spaces, dashes, accents and a
+    /// "Category:" prefix), or the same StashDB tag (linked to it, or named like its name or an alias). Each set
+    /// merges into the tag linked to StashDB, else the one already named as StashDB names it, else the most used.
+    /// The tag that stays is renamed to StashDB's name when it is spelled differently. Tags linked to different
+    /// StashDB tags are never merged.
+    /// </summary>
+    public static Dictionary<int, Suggestion> Merges(IReadOnlyList<TagRow> rows, StashCache? stash)
+    {
+        var stashById = new Dictionary<string, StashTag>(StringComparer.Ordinal);
+        var stashByKey = new Dictionary<string, StashTag>(StringComparer.Ordinal);
+        foreach (var tag in stash?.Tags ?? [])
+        {
+            stashById.TryAdd(tag.Id, tag);
+            if (Text.Key(tag.Name) is { Length: > 0 } k)
+                stashByKey.TryAdd(k, tag);
+        }
+        foreach (var tag in stash?.Tags ?? [])
+            foreach (var k in tag.Aliases.Select(Text.Key).Where(k => k.Length > 0))
+                stashByKey.TryAdd(k, tag);
+
+        // The StashDB tag each local tag is: the one it is linked to, else the one its name (then an alias) is.
+        StashTag? Identity(TagRow row)
+        {
+            if (row.StashId is not null)
+                return stashById.GetValueOrDefault(row.StashId);
+            foreach (var name in row.Aliases.Prepend(row.Name))
+                if (stashByKey.TryGetValue(Text.Key(name), out var t))
+                    return t;
+            return null;
+        }
+        var identity = rows.ToDictionary(r => r.Id, Identity);
+
+        // Union-find over the tags; a set keeps the StashDB IDs it is linked to, and two linked sets never join.
+        var parent = rows.ToDictionary(r => r.Id, r => r.Id);
+        var linked = rows.ToDictionary(r => r.Id, r => r.StashId);
+        int Find(int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+        void Union(int a, int b)
+        {
+            a = Find(a); b = Find(b);
+            if (a == b || linked[a] is not null && linked[b] is not null && linked[a] != linked[b])
+                return;
+            parent[b] = a;
+            linked[a] ??= linked[b];
+        }
+        // Linked tags first, so a set takes its StashDB ID before anything else joins it.
+        var ordered = rows.OrderByDescending(r => r.StashId is not null).ThenBy(r => r.Id).ToList();
+        var firstByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in ordered)
+            foreach (var key in row.Aliases.Append(row.Name).Select(Text.Key).Where(k => k.Length > 0).Distinct())
+                if (firstByKey.TryGetValue(key, out var other)) Union(other, row.Id); else firstByKey[key] = row.Id;
+        var firstByStash = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in ordered)
+            if (identity[row.Id] is { } t)
+            {
+                if (firstByStash.TryGetValue(t.Id, out var other)) Union(other, row.Id); else firstByStash[t.Id] = row.Id;
+            }
+
+        var result = new Dictionary<int, Suggestion>();
+        foreach (var set in rows.GroupBy(r => Find(r.Id)))
+        {
+            var members = set.ToList();
+            var stashTag = linked[set.Key] is { } sid ? stashById.GetValueOrDefault(sid)
+                : members.Select(m => identity[m.Id]).FirstOrDefault(t => t is not null);
+            var target = members.OrderByDescending(r => r.StashId is not null)
+                .ThenByDescending(r => stashTag is not null && r.Name == stashTag.Name)
+                .ThenByDescending(r => stashTag is not null && Text.Key(r.Name) == Text.Key(stashTag.Name))
+                .ThenByDescending(r => r.Uses).ThenBy(r => r.Id).First();
+            foreach (var row in members.Where(m => m.Id != target.Id))
+            {
+                var reason = Text.Key(row.Name) == Text.Key(target.Name) || row.Aliases.Concat(target.Aliases).Any(a => Text.Key(a) == Text.Key(row.Name) || Text.Key(a) == Text.Key(target.Name))
+                    ? $"Same spelling as {target.Name} ({Plural(target.Videos, "video")})."
+                    : stashTag is not null ? $"StashDB has {row.Name} and {target.Name} as one tag, {stashTag.Name}."
+                    : $"Same tag as {target.Name}.";
+                result[row.Id] = new("merge", null, target.Id, High, reason);
+            }
+            if (stashTag is not null && target.Name != stashTag.Name.Trim() && stashTag.Name.Trim().Length > 0)
+                result[target.Id] = new("rename", null, null, target.StashId is not null ? High : Medium,
+                    $"StashDB calls it {stashTag.Name.Trim()}" + (members.Count > 1 ? $"; {Plural(members.Count - 1, "tag")} merge into it." : "."),
+                    NewName: stashTag.Name.Trim());
+        }
+        return result;
+    }
+
+    /// <summary>Groups, traits and deletes, for the third stage.</summary>
+    public static Dictionary<int, Suggestion> Groups(IReadOnlyList<TagRow> rows, Plan plan, StashCache? stash)
     {
         var groups = plan.Groups;
         var groupName = groups.ToDictionary(g => g.Key, g => g.Name);
         var byId = rows.ToDictionary(r => r.Id);
-
-        // Spelling clusters: tags whose name or an alias shares a key with another tag's name.
-        var byKey = new Dictionary<string, List<TagRow>>(StringComparer.Ordinal);
-        foreach (var row in rows)
-            foreach (var key in row.Aliases.Append(row.Name).Select(Text.Key).Where(k => k.Length > 0).Distinct())
-                (byKey.TryGetValue(key, out var list) ? list : byKey[key] = []).Add(row);
-
-        // StashDB: which local tag holds each StashDB tag, and the StashDB tag each name or alias belongs to.
-        var localByStash = rows.Where(r => r.StashId is not null)
-            .GroupBy(r => r.StashId!).ToDictionary(g => g.Key, g => Best(g));
-        var stashByKey = new Dictionary<string, StashTag>(StringComparer.Ordinal);
-        foreach (var tag in stash?.Tags ?? [])
-            foreach (var key in tag.Aliases.Append(tag.Name).Select(Text.Key).Where(k => k.Length > 0))
-                stashByKey.TryAdd(key, tag);
 
         // Cove groups the plan reuses, by ID or by the same name.
         var existing = new Dictionary<int, string>();
@@ -108,26 +198,12 @@ public static class Suggester
         var result = new Dictionary<int, Suggestion>();
         foreach (var row in rows)
             result[row.Id] = SuggestOne(row);
-        SuggestSplits(rows, result, groupName);
         return result;
 
         Suggestion SuggestOne(TagRow row)
         {
             if (row.Uses == 0 && row.Children == 0)
                 return new("delete", null, null, High, "Not on any video, segment, performer, image or gallery.");
-
-            var key = Text.Key(row.Name);
-            if (key.Length > 0 && byKey.TryGetValue(key, out var cluster) && cluster.Count > 1)
-            {
-                var target = Best(cluster);
-                if (target.Id != row.Id)
-                    return new("merge", null, target.Id, High,
-                        $"Same spelling as {target.Name} ({Plural(target.Videos, "video")}).");
-            }
-
-            if (row.StashId is null && key.Length > 0 && stashByKey.TryGetValue(key, out var stashTag)
-                && localByStash.TryGetValue(stashTag.Id, out var holder) && holder.Id != row.Id)
-                return new("merge", null, holder.Id, High, $"StashDB lists {row.Name} as {holder.Name}.");
 
             string? group = null;
             string confidence = None, reason = "No rule fits.";
@@ -159,14 +235,16 @@ public static class Suggester
     /// suggested to split into them. Longer parts are taken first, parts may not share a word, and a part
     /// that merges into another tag is replaced by that tag. Tags suggested to merge or delete are left alone.
     /// </summary>
-    private static void SuggestSplits(IReadOnlyList<TagRow> rows, Dictionary<int, Suggestion> result, Dictionary<string, string> groupName)
+    public static Dictionary<int, Suggestion> Splits(IReadOnlyList<TagRow> rows, Dictionary<int, Suggestion> merges,
+        Dictionary<int, Suggestion> groups, Dictionary<string, string> groupName)
     {
+        var splits = new Dictionary<int, Suggestion>();
         var byId = rows.ToDictionary(r => r.Id);
         var content = rows.ToDictionary(r => r.Id, r => Text.Content(r.Name));
         var index = new Dictionary<string, List<TagRow>>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            if (row.Uses == 0 && row.StashId is null || content[row.Id].Count is 0 or > 3 || result[row.Id].Action == "delete")
+            if (row.Uses == 0 && row.StashId is null || content[row.Id].Count is 0 or > 3 || groups[row.Id].Action == "delete" || merges.TryGetValue(row.Id, out var m0) && m0.Action == "merge")
                 continue;
             foreach (var word in content[row.Id])
                 (index.TryGetValue(word, out var list) ? list : index[word] = []).Add(row);
@@ -174,9 +252,8 @@ public static class Suggester
 
         foreach (var row in rows)
         {
-            var current = result[row.Id];
             var need = content[row.Id];
-            if (current.Action is "merge" or "delete" || need.Count < 2)
+            if (merges.TryGetValue(row.Id, out var m1) && m1.Action == "merge" || groups[row.Id].Action == "delete" || need.Count < 2)
                 continue;
             var candidates = need.SelectMany(w => index.GetValueOrDefault(w) ?? [])
                 .Where(c => c.Id != row.Id && content[c.Id].Count < need.Count && content[c.Id].IsSubsetOf(need))
@@ -188,7 +265,7 @@ public static class Suggester
             {
                 if (content[candidate.Id].Overlaps(covered))
                     continue;
-                var part = result[candidate.Id] is { Action: "merge", TargetId: { } t } && byId.TryGetValue(t, out var target) ? target : candidate;
+                var part = merges.GetValueOrDefault(candidate.Id) is { Action: "merge", TargetId: { } t } && byId.TryGetValue(t, out var target) ? target : candidate;
                 if (part.Id == row.Id || parts.Any(p => p.Id == part.Id))
                     continue;
                 covered.UnionWith(content[candidate.Id]);
@@ -197,12 +274,12 @@ public static class Suggester
             if (parts.Count < 2 || !covered.SetEquals(need))
                 continue;
 
-            var groups = parts.Select(p => result[p.Id].Group).Where(g => g is not null).Distinct().ToList();
+            var partGroups = parts.Select(p => groups[p.Id].Group).Where(g => g is not null).Distinct().ToList();
             var names = string.Join(" and ", parts.Select(p => p.Name));
             var confidence = Medium;
             var reason = $"Its words are the tags {names}";
-            if (groups.Count >= 2)
-                reason += $" ({string.Join(", ", groups.Select(g => groupName.GetValueOrDefault(g!) ?? g))}).";
+            if (partGroups.Count >= 2)
+                reason += $" ({string.Join(", ", partGroups.Select(g => groupName.GetValueOrDefault(g!) ?? g))}).";
             else
             {
                 confidence = Low;
@@ -210,8 +287,9 @@ public static class Suggester
             }
             if (row.StashId is not null)
                 (confidence, reason) = (Low, reason + " StashDB has it as one tag.");
-            result[row.Id] = new("split", null, null, confidence, reason, parts.Select(p => p.Id).ToList());
+            splits[row.Id] = new("split", null, null, confidence, reason, parts.Select(p => p.Id).ToList());
         }
+        return splits;
     }
 
     /// <summary>The tag of a cluster that the others merge into: one linked to StashDB first, then the most used.</summary>

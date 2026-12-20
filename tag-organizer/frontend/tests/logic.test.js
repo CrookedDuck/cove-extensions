@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSteps, checks, splitParts, describeSteps, finalTarget, fromSuggestion, matches, runStep, tabOf, undoRun } from "../src/logic.js";
+import { buildSteps, checks, splitParts, choose, choiceOf, describeSteps, finalTarget, fromSuggestion, matches, runStep, tabOf, undoRun } from "../src/logic.js";
 
 const groups = [{ key: "acts", name: "Acts" }, { key: "location", name: "Location" }, { key: "traits", name: "Performer traits" }];
 const T = (id, name, extra = {}) => ({ id, name, aliases: [], parentIds: [], videos: 1, segments: 0, performers: 0, images: 0, galleries: 0, groupId: null, ...extra });
 
 test("tabs follow the suggestion until a decision is made", () => {
-  assert.equal(tabOf(T(1, "a"), { action: "merge", confidence: "high" }), "merges");
+  assert.equal(tabOf(T(1, "a"), { action: "merge", confidence: "high" }, null, "merge"), "suggested");
+  assert.equal(tabOf(T(1, "a"), { action: "rename", confidence: "high" }, null, "merge"), "renames");
+  assert.equal(tabOf(T(1, "a"), null, { action: "keep", group: "acts" }, "merge"), null);
   assert.equal(tabOf(T(1, "a"), { action: "keep", confidence: "medium" }), "suggested");
   assert.equal(tabOf(T(1, "a"), { action: "keep", confidence: "low" }), "review");
   assert.equal(tabOf(T(1, "a"), { action: "keep", confidence: "low" }, { action: "keep" }), "decided");
@@ -21,7 +23,17 @@ test("filters by search, aliases and use", () => {
 
 test("accepting a suggestion makes the decision", () => {
   assert.deepEqual(fromSuggestion({ action: "traits", group: "traits" }), { action: "traits", group: "traits", traitTarget: "one-female" });
-  assert.deepEqual(fromSuggestion({ action: "merge", targetId: 3 }), { action: "merge", targetId: 3 });
+  assert.deepEqual(fromSuggestion({ action: "merge", targetId: 3 }, null, "merge"), { action: "merge", targetId: 3 });
+  // A StashDB name from Merge stays when the tag is grouped later, and the other way round.
+  const renamed = fromSuggestion({ action: "rename", newName: "Cowgirl" }, null, "merge");
+  assert.deepEqual(renamed, { action: "rename", newName: "Cowgirl" });
+  const grouped = fromSuggestion({ action: "keep", group: "positions" }, renamed);
+  assert.deepEqual(grouped, { action: "keep", group: "positions", newName: "Cowgirl" });
+  assert.equal(choiceOf("merge", grouped), "rename");
+  assert.deepEqual(choose("group", grouped, null), { action: "rename", newName: "Cowgirl" });
+  assert.deepEqual(choose("merge", grouped, null), { action: "keep", group: "positions" });
+  assert.deepEqual(choose("merge", grouped, "keep"), { action: "keep", group: "positions", skip: ["merge"] });
+  assert.equal(choose("split", null, null), null);
 });
 
 test("merges follow chains and refuse loops", () => {
@@ -63,7 +75,9 @@ test("steps reuse Cove groups by name and only touch decided tags", () => {
   assert.deepEqual(by.length.map((l) => l.tagId), [2]);
   assert.deepEqual(by.traits.map((l) => l.tagId), [5]);
   assert.deepEqual(by.delete.map((l) => l.tagId), [4]);
-  assert.match(describeSteps(steps), /^Create 2 groups, set the group of 2 tags, rename 1 tag, merge 1 tag into 1/);
+  assert.match(describeSteps(steps), /^Merge 1 tag into 1, rename 1 tag, create 2 groups, set the group of 2 tags/);
+  assert.deepEqual(buildSteps(plan, tags, [], "merge").map((s) => s.kind), ["merge", "rename"]);
+  assert.match(describeSteps(buildSteps(plan, tags, [{ id: 9, name: "location" }], "group")), /^Create 2 groups/);
 });
 
 // A small Cove: tags, groups, and tag links on videos and performers, with the calls the page makes.
@@ -221,7 +235,7 @@ test("a split puts the parts on the tag's videos and segments, and undo takes it
   const steps = buildSteps(plan, tags, []);
   const split = steps.find((s) => s.kind === "split").items;
   assert.deepEqual(split.map((i) => [i.tagId, i.primaryId, i.otherIds]), [[1, 2, [3]]]);
-  assert.match(describeSteps(steps), /split 1 tag into their parts/);
+  assert.match(describeSteps(steps), /split 1 tag into their parts/i);
 
   const snapshot = JSON.stringify([[...cove.db.videos].map(([h, s]) => [h, [...s].sort()]), [...cove.db.segments.values()]]);
   const record = { id: "r2", steps: [] };

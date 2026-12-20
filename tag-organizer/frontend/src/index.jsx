@@ -1,8 +1,9 @@
-// Tag Organizer's settings page: Groups, Scan, Review, Preview and apply, History.
+// Tag Organizer's settings page: Setup (groups and scan), then 1. Merge, 2. Split, 3. Group, each reviewed and
+// applied on its own, and History.
 import React from "@cove/runtime/react";
 import { extensionFetch } from "@cove/runtime/api";
 import {
-  ACTIONS, SOURCES, TABS, TRAIT_TARGETS, USES, buildSteps, checks, describeSteps, fromSuggestion, matches,
+  ACTIONS, SOURCES, STAGES, TABS, TRAIT_TARGETS, USES, buildSteps, checks, choiceOf, choose, describeSteps, fromSuggestion, matches,
   plural, runStep, tabCounts, undoRun, uses,
 } from "./logic.js";
 import "./style.css";
@@ -36,22 +37,23 @@ const SMALL = "inline-flex h-7 items-center rounded-md border border-border bg-c
 const INPUT = "h-9 rounded-lg border border-border bg-card px-3 text-sm";
 const SELECT = "h-8 rounded-md border border-border bg-card px-2 text-sm";
 
-const PAGES = [
-  ["groups", "1. Groups"],
-  ["scan", "2. Scan"],
-  ["review", "3. Review"],
-  ["apply", "4. Preview and apply"],
-  ["history", "5. History"],
-];
+const PAGES = [["setup", "Setup"], ...STAGES, ["history", "History"]];
+
+const STAGE_INTRO = {
+  merge: "Merge the tags that are one tag: the same spelling, or names StashDB has for the same tag. The tag that stays takes StashDB's name where StashDB has one, and keeps the other names as aliases. Apply this before splitting and grouping.",
+  split: "Split tags that combine other tags, such as Reverse Cowgirl Anal into Reverse Cowgirl and Anal. Apply this after the merges, so the parts are the tags that stay.",
+  group: "Put each tag in a group, move lasting performer traits to performers, and delete unused tags.",
+};
 
 export function TagOrganizerPage() {
-  const [page, setPage] = useState("groups");
+  const [page, setPage] = useState("setup");
   const [state, setState] = useState(null);
   const [coveGroups, setCoveGroups] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const saveTimer = useRef(null);
   const pending = useRef(null);
+  const loaded = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -59,7 +61,8 @@ export function TagOrganizerPage() {
       setState(s);
       setCoveGroups(Array.isArray(g) ? g : []);
       setError("");
-      if (s.scan && !s.scan.tags.length) setPage("scan");
+      if (!loaded.current && s.scan?.tags.length) setPage("merge");
+      loaded.current = true;
     } catch (e) {
       setError(e.message);
     }
@@ -102,23 +105,32 @@ export function TagOrganizerPage() {
     <div className="tgo">
       <header className="tgo-head">
         <p className="tgo-muted">
-          Nothing changes in Cove until you apply it in step 4, and every run can be undone under History.
+          Work through the steps in order: merge, split, then group. Each is applied on its own, and Cove is scanned again after it, so the next step sees the tags as they are then. Nothing changes until you apply, and every run can be undone under History.
         </p>
         <span className="tgo-muted tgo-saved">{saving ? "Saving…" : "Saved"}</span>
       </header>
       <nav className="tgo-pages">
         {PAGES.map(([key, label]) => (
           <button key={key} type="button" className={page === key ? "tgo-page tgo-page-on" : "tgo-page"}
-            disabled={!scanned && (key === "review" || key === "apply")} onClick={async () => { await flush(); setPage(key); }}>
+            disabled={!scanned && STAGES.some(([k]) => k === key)} onClick={async () => { await flush(); setPage(key); }}>
             {label}
           </button>
         ))}
       </nav>
       {error ? <p className="tgo-error">{error}</p> : null}
-      {page === "groups" ? <GroupsPage state={state} coveGroups={coveGroups} updatePlan={updatePlan} /> : null}
-      {page === "scan" ? <ScanPage state={state} setState={setState} onDone={() => setPage("review")} flush={flush} /> : null}
-      {page === "review" && scanned ? <ReviewPage state={state} coveGroups={coveGroups} updatePlan={updatePlan} /> : null}
-      {page === "apply" && scanned ? <ApplyPage state={state} coveGroups={coveGroups} flush={flush} reload={load} setPage={setPage} /> : null}
+      {page === "setup" ? (
+        <>
+          <ScanPage state={state} setState={setState} onDone={() => setPage("merge")} flush={flush} />
+          <GroupsPage state={state} coveGroups={coveGroups} updatePlan={updatePlan} />
+        </>
+      ) : null}
+      {scanned && STAGES.some(([k]) => k === page) ? (
+        <div key={page}>
+          <p className="tgo-muted tgo-intro">{STAGE_INTRO[page]} <span className="tgo-small">Last scan {new Date(state.scan.scannedAt).toLocaleString()}.</span></p>
+          <ReviewPage stage={page} state={state} coveGroups={coveGroups} updatePlan={updatePlan} />
+          <ApplyPage stage={page} state={state} coveGroups={coveGroups} flush={flush} reload={load} />
+        </div>
+      ) : null}
       {page === "history" ? <HistoryPage reload={load} /> : null}
     </div>
   );
@@ -269,7 +281,7 @@ function StashKeywords({ categories }) {
   );
 }
 
-// ---------- 2. Scan ----------
+// ---------- Scan ----------
 
 function ScanPage({ state, setState, onDone, flush }) {
   const [busy, setBusy] = useState(false);
@@ -290,7 +302,8 @@ function ScanPage({ state, setState, onDone, flush }) {
   const { scan: last, stash, suggestions } = state;
   const counts = useMemo(() => {
     const c = {};
-    for (const s of Object.values(suggestions || {})) c[`${s.action}:${s.confidence}`] = (c[`${s.action}:${s.confidence}`] || 0) + 1;
+    for (const stage of ["merge", "split", "group"])
+      for (const s of Object.values(suggestions?.[stage] || {})) c[`${s.action}:${s.confidence}`] = (c[`${s.action}:${s.confidence}`] || 0) + 1;
     return c;
   }, [suggestions]);
   const sum = (action) => Object.entries(counts).filter(([k]) => k.startsWith(action + ":")).reduce((a, [, n]) => a + n, 0);
@@ -316,12 +329,13 @@ function ScanPage({ state, setState, onDone, flush }) {
         <table className="tgo-table tgo-narrow">
           <thead><tr><th>Suggestion</th><th>Tags</th></tr></thead>
           <tbody>
-            <tr><td>Keep, in a group</td><td>{sum("keep")} <span className="tgo-muted">({counts["keep:high"] || 0} sure, {counts["keep:medium"] || 0} likely, {counts["keep:low"] || 0} unsure)</span></td></tr>
-            <tr><td>Merge into another tag</td><td>{sum("merge")}</td></tr>
-            <tr><td>Split into the tags it combines</td><td>{sum("split")}</td></tr>
-            <tr><td>Move to performers</td><td>{sum("traits")}</td></tr>
-            <tr><td>Delete (unused)</td><td>{sum("delete")}</td></tr>
-            <tr><td>No suggestion</td><td>{sum("leave")}</td></tr>
+            <tr><td>1. Merge into another tag</td><td>{sum("merge")}</td></tr>
+            <tr><td>1. Rename to StashDB's name</td><td>{sum("rename")}</td></tr>
+            <tr><td>2. Split into the tags it combines</td><td>{sum("split")}</td></tr>
+            <tr><td>3. Put in a group</td><td>{sum("keep")} <span className="tgo-muted">({counts["keep:high"] || 0} sure, {counts["keep:medium"] || 0} likely, {counts["keep:low"] || 0} unsure)</span></td></tr>
+            <tr><td>3. Move to performers</td><td>{sum("traits")}</td></tr>
+            <tr><td>3. Delete (unused)</td><td>{sum("delete")}</td></tr>
+            <tr><td>3. No group found</td><td>{sum("leave")}</td></tr>
           </tbody>
         </table>
       ) : null}
@@ -332,12 +346,14 @@ function ScanPage({ state, setState, onDone, flush }) {
 // ---------- 3. Review ----------
 
 const CONFIDENCE = { high: "Sure", medium: "Likely", low: "Unsure", none: "" };
+const KEYS = { merge: "M merge · R rename · K keep", split: "S split · K keep", group: "1–9, 0 group · P parent · D delete · L leave" };
 
-function ReviewPage({ state, coveGroups, updatePlan }) {
-  const { plan, scan, suggestions } = state;
+function ReviewPage({ stage, state, coveGroups, updatePlan }) {
+  const { plan, scan } = state;
+  const suggestions = state.suggestions?.[stage] || {};
   const tags = scan.tags;
   const decisions = plan.decisions || {};
-  const [filter, setFilter] = useState({ tab: "review", search: "", source: "", uses: "", confidence: "", group: "" });
+  const [filter, setFilter] = useState({ tab: stage === "group" ? "review" : "suggested", search: "", source: "", uses: "", confidence: "", group: "" });
   const [shown, setShown] = useState(SHOWN);
   const [ticked, setTicked] = useState(() => new Set());
   const [focus, setFocus] = useState(0);
@@ -346,9 +362,9 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
   const byId = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
   const groupName = useMemo(() => Object.fromEntries(plan.groups.map((g) => [g.key, g.name])), [plan.groups]);
   const coveGroupName = useMemo(() => Object.fromEntries(coveGroups.map((g) => [g.id, g.name])), [coveGroups]);
-  const counts = useMemo(() => tabCounts(tags, suggestions, decisions), [tags, suggestions, decisions]);
-  const problems = useMemo(() => checks(tags, decisions, plan.groups), [tags, decisions, plan.groups]);
-  const rows = useMemo(() => tags.filter((t) => matches(t, suggestions[t.id], decisions[t.id], filter)), [tags, suggestions, decisions, filter]);
+  const counts = useMemo(() => tabCounts(tags, suggestions, decisions, stage), [tags, suggestions, decisions, stage]);
+  const problems = useMemo(() => checks(tags, decisions, plan.groups, stage), [tags, decisions, plan.groups, stage]);
+  const rows = useMemo(() => tags.filter((t) => matches(t, suggestions[t.id], decisions[t.id], filter, stage)), [tags, suggestions, decisions, filter, stage]);
   const visible = rows.slice(0, shown);
   useEffect(() => { setShown(SHOWN); setFocus(0); }, [filter]);
 
@@ -360,8 +376,13 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
     }
     return { ...p, decisions: next };
   });
-  const accept = (ids) => decide(ids, (id) => fromSuggestion(suggestions[id], byId.get(id)));
-  const edit = (id, patch) => decide([id], (_, d) => ({ ...(d || fromSuggestion(suggestions[id], byId.get(id))), ...patch }));
+  const accept = (ids) => decide(ids, (id, d) => fromSuggestion(suggestions[id], d, stage));
+  // A change to this stage's decision: start from the suggestion when the stage isn't decided yet.
+  const edit = (id, patch) => decide([id], (_, d) => {
+    const cur = choiceOf(stage, d) ? d : fromSuggestion(suggestions[id], d, stage);
+    return choose(stage, cur, patch.action ?? choiceOf(stage, cur), patch);
+  });
+  const clear = (ids) => decide(ids, (_, d) => choose(stage, d, null));
 
   const onKey = (e) => {
     if (e.target.closest("input, select, textarea")) return;
@@ -370,14 +391,17 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
     else if (e.key === "ArrowUp" || e.key === "k") { setFocus((f) => Math.max(0, f - 1)); e.preventDefault(); }
     else if (!row) return;
     else if (e.key === "Enter") { accept([row.id]); setFocus((f) => Math.min(visible.length - 1, f + 1)); e.preventDefault(); }
+    else if (e.key === "Backspace" || e.key === "Delete") clear([row.id]);
+    else if (stage === "merge" && e.key === "m") { edit(row.id, { action: "merge", targetId: suggestions[row.id]?.targetId }); setTimeout(() => tableRef.current?.querySelector(`[data-merge="${row.id}"]`)?.focus(), 50); }
+    else if (stage === "merge" && e.key === "r") { edit(row.id, { action: "rename", newName: decisions[row.id]?.newName ?? suggestions[row.id]?.newName ?? row.name }); setTimeout(() => tableRef.current?.querySelector(`[data-rename="${row.id}"]`)?.focus(), 50); }
+    else if (stage !== "group" && e.key === "k") edit(row.id, { action: "keep" });
+    else if (stage === "split" && e.key === "s") { edit(row.id, { action: "split", partIds: decisions[row.id]?.partIds ?? suggestions[row.id]?.partIds ?? [] }); setTimeout(() => tableRef.current?.querySelector(`[data-split="${row.id}"]`)?.focus(), 50); }
+    else if (stage !== "group") return;
     else if (/^[0-9]$/.test(e.key)) {
       const g = plan.groups[e.key === "0" ? 9 : Number(e.key) - 1];
       if (g) { edit(row.id, { action: g.key === plan.traitsGroup && row.videos ? "traits" : "keep", group: g.key }); e.preventDefault(); }
     } else if (e.key === "d") edit(row.id, { action: "delete" });
     else if (e.key === "l") edit(row.id, { action: "leave" });
-    else if (e.key === "Backspace" || e.key === "Delete") decide([row.id], () => null);
-    else if (e.key === "m") { edit(row.id, { action: "merge" }); setTimeout(() => tableRef.current?.querySelector(`[data-merge="${row.id}"]`)?.focus(), 50); }
-    else if (e.key === "s") { edit(row.id, { action: "split", partIds: decisions[row.id]?.partIds ?? suggestions[row.id]?.partIds ?? [] }); setTimeout(() => tableRef.current?.querySelector(`[data-split="${row.id}"]`)?.focus(), 50); }
     else if (e.key === "p") setTimeout(() => tableRef.current?.querySelector(`[data-parent="${row.id}"]`)?.focus(), 50);
   };
   useEffect(() => {
@@ -391,7 +415,7 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
   return (
     <section className="tgo-section">
       <div className="tgo-tabs">
-        {TABS.map(([key, label]) => (
+        {TABS[stage].map(([key, label]) => (
           <button key={key} type="button" className={filter.tab === key ? "tgo-tab tgo-tab-on" : "tgo-tab"} onClick={() => setFilter({ ...filter, tab: key })}>
             {label} <span className="tgo-count">{counts[key].toLocaleString()}</span>
           </button>
@@ -405,10 +429,10 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
         <select className={SELECT} value={filter.uses} onChange={(e) => setFilter({ ...filter, uses: e.target.value })}>
           <option value="">Any use</option>{USES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        <select className={SELECT} value={filter.group} onChange={(e) => setFilter({ ...filter, group: e.target.value })}>
+        {stage === "group" ? <select className={SELECT} value={filter.group} onChange={(e) => setFilter({ ...filter, group: e.target.value })}>
           <option value="">Any group</option><option value="-">No group</option>
           {plan.groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
-        </select>
+        </select> : null}
         <select className={SELECT} value={filter.confidence} onChange={(e) => setFilter({ ...filter, confidence: e.target.value })}>
           <option value="">Any confidence</option><option value="high">Sure</option><option value="medium">Likely</option><option value="low">Unsure</option><option value="none">No suggestion</option>
         </select>
@@ -416,21 +440,23 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
       <div className="tgo-row tgo-bulk">
         <span>{tickedIds.length ? `${plural(tickedIds.length, "tag")} ticked` : `${plural(rows.length, "tag")} in this view`}</span>
         <button type="button" className={SECONDARY} disabled={!tickedIds.length} onClick={() => { accept(tickedIds); setTicked(new Set()); }}>Accept ticked</button>
-        <select className={SELECT} disabled={!tickedIds.length} value="" onChange={(e) => {
+        {stage === "group" ? <select className={SELECT} disabled={!tickedIds.length} value="" onChange={(e) => {
           const g = e.target.value;
-          decide(tickedIds, (id, d) => ({ ...(d || {}), action: g === plan.traitsGroup && byId.get(id)?.videos ? "traits" : "keep", group: g, traitTarget: d?.traitTarget || "one-female" }));
+          decide(tickedIds, (id, d) => choose("group", d, g === plan.traitsGroup && byId.get(id)?.videos ? "traits" : "keep", { group: g }));
           setTicked(new Set());
         }}>
           <option value="">Put ticked in group…</option>{plan.groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
-        </select>
+        </select> : null}
         <select className={SELECT} disabled={!tickedIds.length} value="" onChange={(e) => {
           const a = e.target.value;
-          decide(tickedIds, (id, d) => (a === "clear" ? null : { ...(d || fromSuggestion(suggestions[id], byId.get(id))), action: a }));
+          decide(tickedIds, (id, d) => choose(stage, choiceOf(stage, d) ? d : fromSuggestion(suggestions[id], d, stage), a === "clear" ? null : a));
           setTicked(new Set());
         }}>
-          <option value="">Set ticked to…</option><option value="delete">Delete</option><option value="leave">Leave as it is</option><option value="clear">No decision</option>
+          <option value="">Set ticked to…</option>
+          {stage === "group" ? <><option value="delete">Delete</option><option value="leave">Leave as it is</option></> : <option value="keep">Keep as it is</option>}
+          <option value="clear">No decision</option>
         </select>
-        <span className="tgo-muted tgo-keys">Keys: ↑ ↓ move · Enter accept · 1–9, 0 group · M merge · S split · P parent · D delete · L leave · ⌫ undecide</span>
+        <span className="tgo-muted tgo-keys">Keys: ↑ ↓ move · Enter accept · {KEYS[stage]} · ⌫ undecide</span>
       </div>
 
       <div className="tgo-review">
@@ -444,11 +470,11 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
             </thead>
             <tbody>
               {visible.map((tag, i) => (
-                <TagRow key={tag.id} index={i} tag={tag} suggestion={suggestions[tag.id]} decision={decisions[tag.id]} problems={problems[tag.id]}
+                <TagRow key={tag.id} stage={stage} index={i} tag={tag} suggestion={suggestions[tag.id]} decision={decisions[tag.id]} problems={problems[tag.id]}
                   focused={i === focus} onFocus={() => setFocus(i)} ticked={ticked.has(tag.id)}
                   onTick={(on) => setTicked((s) => { const n = new Set(s); on ? n.add(tag.id) : n.delete(tag.id); return n; })}
                   plan={plan} byId={byId} groupName={groupName} coveGroupName={coveGroupName} tags={tags}
-                  onAccept={() => accept([tag.id])} onEdit={(patch) => edit(tag.id, patch)} onClear={() => decide([tag.id], () => null)} />
+                  onAccept={() => accept([tag.id])} onEdit={(patch) => edit(tag.id, patch)} onClear={() => clear([tag.id])} />
               ))}
             </tbody>
           </table>
@@ -466,6 +492,7 @@ function ReviewPage({ state, coveGroups, updatePlan }) {
 
 function suggestionText(s, byId, groupName) {
   if (!s) return "";
+  if (s.action === "rename") return `Rename to ${s.newName}`;
   if (s.action === "merge") return `Merge into ${byId.get(s.targetId)?.name ?? s.targetId}`;
   if (s.action === "split") return `Split into ${(s.partIds || []).map((id) => byId.get(id)?.name ?? id).join(" + ")}`;
   if (s.action === "traits") return `Move to performers (${groupName[s.group] ?? s.group})`;
@@ -488,9 +515,15 @@ function TagPicker({ value, onPick, byId, placeholder, data }) {
   );
 }
 
-function TagRow({ index, tag, suggestion, decision, problems, focused, onFocus, ticked, onTick, plan, byId, groupName, coveGroupName, onAccept, onEdit, onClear }) {
-  const d = decision;
+function TagRow({ stage, index, tag, suggestion, decision, problems, focused, onFocus, ticked, onTick, plan, byId, groupName, coveGroupName, onAccept, onEdit, onClear }) {
+  const choice = choiceOf(stage, decision);
+  const d = choice ? decision : null;
   const parents = d?.parentIds ?? tag.parentIds;
+  const pick = (action) => onEdit(
+    action === "merge" ? { action, targetId: d?.targetId ?? suggestion?.targetId }
+      : action === "rename" ? { action, newName: d?.newName ?? suggestion?.newName ?? tag.name }
+        : action === "split" ? { action, partIds: d?.partIds ?? suggestion?.partIds ?? [] }
+          : { action });
   return (
     <tr data-row={index} className={(focused ? "tgo-focus " : "") + (d ? "tgo-decided" : "")} onClick={onFocus}>
       <td><input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} aria-label={`Tick ${tag.name}`} /></td>
@@ -513,16 +546,19 @@ function TagRow({ index, tag, suggestion, decision, problems, focused, onFocus, 
       <td className="tgo-decision">
         {d ? (
           <div className="tgo-edit">
-            <select className={SELECT} value={d.action} onChange={(e) => onEdit(e.target.value === "split" && !d.partIds ? { action: "split", partIds: suggestion?.partIds ?? [] } : { action: e.target.value })} aria-label="Action">
-              {ACTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            <select className={SELECT} value={choice} onChange={(e) => pick(e.target.value)} aria-label="Action">
+              {ACTIONS[stage].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
-            {d.action === "keep" || d.action === "traits" ? (
+            {stage === "merge" && choice === "rename" ? (
+              <input className={SELECT + " tgo-picker"} placeholder="New name" value={d.newName || ""} data-rename={tag.id} onChange={(e) => onEdit({ action: "rename", newName: e.target.value })} />
+            ) : null}
+            {stage === "group" && (choice === "keep" || choice === "traits") ? (
               <select className={SELECT} value={d.group || ""} onChange={(e) => onEdit({ group: e.target.value || undefined })} aria-label="Group">
                 <option value="">Pick a group</option>{plan.groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
               </select>
             ) : null}
-            {d.action === "merge" ? <TagPicker value={d.targetId} byId={byId} placeholder="Tag to merge into" onPick={(id) => onEdit({ targetId: id })} data={{ "data-merge": tag.id }} /> : null}
-            {d.action === "split" ? (
+            {stage === "merge" && choice === "merge" ? <TagPicker value={d.targetId} byId={byId} placeholder="Tag to merge into" onPick={(id) => onEdit({ targetId: id })} data={{ "data-merge": tag.id }} /> : null}
+            {stage === "split" && choice === "split" ? (
               <div className="tgo-parents">
                 {(d.partIds || []).map((p) => (
                   <span key={p} className="tgo-chip">{byId.get(p)?.name ?? p} <button type="button" aria-label="Remove part" onClick={() => onEdit({ partIds: d.partIds.filter((x) => x !== p) })}>×</button></span>
@@ -530,14 +566,14 @@ function TagRow({ index, tag, suggestion, decision, problems, focused, onFocus, 
                 <TagPicker value={null} byId={byId} placeholder="Add a part" onPick={(id) => id !== tag.id && !(d.partIds || []).includes(id) && onEdit({ partIds: [...(d.partIds || []), id] })} data={{ "data-split": tag.id }} />
               </div>
             ) : null}
-            {d.action === "traits" ? (
+            {stage === "group" && choice === "traits" ? (
               <select className={SELECT} value={d.traitTarget || "one-female"} onChange={(e) => onEdit({ traitTarget: e.target.value })} aria-label="Which performers">
                 {TRAIT_TARGETS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             ) : null}
-            {d.action === "keep" ? (
+            {stage === "group" && choice === "keep" ? (
               <>
-                <input className={SELECT + " tgo-picker"} placeholder="New name (optional)" value={d.newName || ""} onChange={(e) => onEdit({ newName: e.target.value || undefined })} />
+                {d.newName ? <div className="tgo-muted tgo-small">Renamed to {d.newName} in Merge</div> : null}
                 <div className="tgo-parents">
                   {parents.map((p) => (
                     <span key={p} className="tgo-chip">{byId.get(p)?.name ?? p} <button type="button" aria-label="Remove parent" onClick={() => onEdit({ parentIds: parents.filter((x) => x !== p) })}>×</button></span>
@@ -552,7 +588,7 @@ function TagRow({ index, tag, suggestion, decision, problems, focused, onFocus, 
       </td>
       <td className="tgo-nowrap">
         {d ? <button type="button" className={SMALL} onClick={onClear}>Undecide</button>
-          : <button type="button" className={SMALL} onClick={onAccept} disabled={!suggestion || suggestion.action === "leave"}>Accept</button>}
+          : <button type="button" className={SMALL} onClick={onAccept} disabled={stage === "group" ? !suggestion || suggestion.action === "leave" : !suggestion}>Accept</button>}
         {!d ? <button type="button" className={SMALL} onClick={() => onEdit({})}>Edit</button> : null}
       </td>
     </tr>
@@ -591,12 +627,18 @@ function SidePanel({ tag, suggestion, byId, tags }) {
   );
 }
 
-// ---------- 4. Preview and apply ----------
+// ---------- Apply a stage ----------
 
-function ApplyPage({ state, coveGroups, flush, reload, setPage }) {
+const APPLY_NOTE = {
+  merge: "Only tags you decided change, through Cove's own tag API. Cove moves the merged tags' links, keeps their names as aliases and rewrites saved filters that point at them. Then the renames run; a renamed tag keeps its old name as an alias, so searches and Cadence's montage rules still find it.",
+  split: "The parts go on the tag's videos, performers, images and galleries. On a video segment the part in a timed group (Acts, then Positions) becomes the segment's tag and the others become extra tags. Then the tag is merged into that part, so saved filters follow. Its name doesn't stay as an alias, so a scraper that brings it back makes a new tag, and the next scan suggests the split again.",
+  group: "Only tags you decided change. The steps run in this order. Performer traits go to the woman of each video by default when there is exactly one.",
+};
+
+function ApplyPage({ stage, state, coveGroups, flush, reload }) {
   const { plan, scan } = state;
-  const steps = useMemo(() => buildSteps(plan, scan.tags, coveGroups), [plan, scan.tags, coveGroups]);
-  const problems = useMemo(() => checks(scan.tags, plan.decisions || {}, plan.groups), [scan.tags, plan]);
+  const steps = useMemo(() => buildSteps(plan, scan.tags, coveGroups, stage), [plan, scan.tags, coveGroups, stage]);
+  const problems = useMemo(() => checks(scan.tags, plan.decisions || {}, plan.groups, stage), [scan.tags, plan, stage]);
   const byId = useMemo(() => new Map(scan.tags.map((t) => [t.id, t])), [scan.tags]);
   const blocked = Object.keys(problems).length;
   const [running, setRunning] = useState(null);
@@ -640,16 +682,14 @@ function ApplyPage({ state, coveGroups, flush, reload, setPage }) {
   };
 
   return (
-    <section className="tgo-section">
+    <section className="tgo-section tgo-apply">
+      <h3>Apply {STAGES.find(([k]) => k === stage)[1].replace(/^\d\. /, "").toLowerCase()}</h3>
       <p><b>{describeSteps(steps)}</b></p>
-      <p className="tgo-muted">
-        Only tags you decided change. The steps run in this order, through Cove's own tag API. Renamed tags keep their old name as an alias, so searches and Cadence's montage rules still find them. Cove rewrites saved filters that point at merged tags. A split tag doesn't stay as an alias, so a scraper that brings it back makes a new tag, and the next scan suggests the split again.
-      </p>
+      <p className="tgo-muted">{APPLY_NOTE[stage]}</p>
       {blocked ? (
         <div className="tgo-problems">
           <b>{plural(blocked, "tag")} need a fix before Apply:</b>
           <ul>{Object.entries(problems).slice(0, 20).map(([id, list]) => <li key={id}>{byId.get(Number(id))?.name}: {list.join(" ")}</li>)}</ul>
-          <button type="button" className={SECONDARY} onClick={() => setPage("review")}>Back to Review</button>
         </div>
       ) : null}
       <ol className="tgo-steps">
@@ -666,7 +706,7 @@ function ApplyPage({ state, coveGroups, flush, reload, setPage }) {
         ))}
       </ol>
       <div className="tgo-row">
-        <button type="button" className={PRIMARY} disabled={!!running || blocked > 0 || steps.every((s) => !s.items.length)} onClick={() => apply(null)}>Apply all steps</button>
+        <button type="button" className={PRIMARY} disabled={!!running || blocked > 0 || steps.every((s) => !s.items.length)} onClick={() => apply(null)}>{steps.length > 1 ? "Apply all of it" : "Apply"}</button>
         {running ? <button type="button" className={SECONDARY} onClick={() => { stop.current = true; }}>Stop</button> : null}
       </div>
       {running ? (

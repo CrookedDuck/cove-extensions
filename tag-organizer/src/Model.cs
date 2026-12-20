@@ -28,8 +28,11 @@ public sealed class PlanGroup
 /// <summary>What the user decided for one tag. Only tags with a decision change when the plan is applied.</summary>
 public sealed class Decision
 {
-    /// <summary>keep, merge, split, traits, delete or leave.</summary>
-    public string Action { get; set; } = "keep";
+    /// <summary>keep, merge, rename, split, traits, delete or leave.</summary>
+    /// <summary>Null while only another stage is decided (a tag renamed in Merge but not grouped yet).</summary>
+    public string? Action { get; set; }
+    /// <summary>Stages (merge, split) where the user chose to keep the tag as it is.</summary>
+    public List<string>? Skip { get; set; }
     public string? Group { get; set; }
     /// <summary>The tag's parents after Apply. Null keeps the parents it has.</summary>
     public List<int>? ParentIds { get; set; }
@@ -121,10 +124,10 @@ public sealed class Plan
         }
         if (MinSegmentSec < 0 || MinSegmentSec > 3600)
             return "The minimum segment length must be between 0 and 3600 seconds.";
-        var actions = new HashSet<string> { "keep", "merge", "split", "traits", "delete", "leave" };
+        var actions = new HashSet<string> { "keep", "merge", "rename", "split", "traits", "delete", "leave" };
         foreach (var (id, decision) in Decisions)
         {
-            if (!actions.Contains(decision.Action))
+            if (decision.Action is not null && !actions.Contains(decision.Action))
                 return $"Tag {id} has an unknown action {decision.Action}.";
             if (decision.Group is { } g && !keys.Contains(g))
                 return $"Tag {id} is put in a group that isn't in the plan.";
@@ -167,7 +170,10 @@ public sealed record TagRow
 public sealed record Example(int Id, string Title);
 
 /// <summary>What the rules suggest for one tag, and why.</summary>
-public sealed record Suggestion(string Action, string? Group, int? TargetId, string Confidence, string Reason, List<int>? PartIds = null);
+public sealed record Suggestion(string Action, string? Group, int? TargetId, string Confidence, string Reason, List<int>? PartIds = null, string? NewName = null);
+
+/// <summary>The suggestions of the three stages, by tag ID.</summary>
+public sealed record StageSuggestions(Dictionary<int, Suggestion> Merge, Dictionary<int, Suggestion> Split, Dictionary<int, Suggestion> Group);
 
 /// <summary>A StashDB tag: its ID, name, aliases and category.</summary>
 public sealed record StashTag(string Id, string Name, List<string> Aliases, string? Category, string? Description);
