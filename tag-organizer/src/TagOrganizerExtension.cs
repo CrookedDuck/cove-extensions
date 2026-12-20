@@ -199,7 +199,13 @@ public sealed class TagOrganizerExtension : FullExtensionBase
             .WithName("TagOrganizerSaveRun");
     }
 
-    private object State(Plan plan, ScanResult? scan, StashCache? stash) => new
+    private object State(Plan plan, ScanResult? scan, StashCache? stash)
+    {
+        var stashByCategory = stash?.Tags.Where(t => t.Category is { Length: > 0 }).ToLookup(t => t.Category!, t => t.Name, StringComparer.OrdinalIgnoreCase);
+        return StateOf(plan, scan, stash, stashByCategory);
+    }
+
+    private object StateOf(Plan plan, ScanResult? scan, StashCache? stash, ILookup<string, string>? stashByCategory) => new
     {
         plan,
         scan = scan is null ? null : new { scan.ScannedAt, scan.StashProblem, tags = scan.Tags },
@@ -210,7 +216,12 @@ public sealed class TagOrganizerExtension : FullExtensionBase
             fetchedAt = stash?.FetchedAt,
             tags = stash?.Tags.Count ?? 0,
             categories = (stash?.Categories ?? []).OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(c => new { c.Name, c.Group, suggested = Defaults.GroupForCategory(c, plan.Groups) }),
+                .Select(c => new
+                {
+                    c.Name, c.Group, suggested = Defaults.GroupForCategory(c, plan.Groups),
+                    // The category's tag names, which also serve as keywords for the group it goes to.
+                    tags = (stashByCategory?[c.Name] ?? []).Order(StringComparer.OrdinalIgnoreCase).ToList(),
+                }),
         },
     };
 

@@ -158,7 +158,7 @@ function GroupsPage({ state, coveGroups, updatePlan }) {
   return (
     <section className="tgo-section">
       <p className="tgo-muted">
-        The groups your tags go into, in the order Cove shows them on a video. Keywords suggest a group for tags whose name contains them. A group can reuse a tag group Cove already has; groups are only created when you apply.
+        The groups your tags go into, in the order Cove shows them on a video. Keywords suggest a group for tags whose name contains them; separate them with commas or new lines. The names of StashDB's tags in the categories that go to a group count as its keywords too. A group can reuse a tag group Cove already has; groups are only created when you apply.
       </p>
       <table className="tgo-table">
         <thead>
@@ -171,8 +171,8 @@ function GroupsPage({ state, coveGroups, updatePlan }) {
               <td><input className={INPUT} value={g.name} onChange={(e) => change(i, { name: e.target.value })} aria-label="Group name" /></td>
               <td><input className={INPUT + " tgo-wide"} value={g.description || ""} onChange={(e) => change(i, { description: e.target.value })} aria-label="Description" /></td>
               <td>
-                <textarea className="tgo-keywords" rows={2} value={(g.keywords || []).join(", ")} aria-label="Keywords"
-                  onChange={(e) => change(i, { keywords: e.target.value.split(",").map((k) => k.trim()).filter(Boolean) })} />
+                <KeywordEditor keywords={g.keywords || []} onChange={(keywords) => change(i, { keywords })} />
+                <StashKeywords categories={stash.categories.filter((c) => (mapped[c.name] ?? c.suggested ?? "") === g.key)} />
               </td>
               <td>
                 <select className={SELECT} value={g.existingGroupId ?? ""} onChange={(e) => change(i, { existingGroupId: e.target.value ? Number(e.target.value) : null })}>
@@ -239,6 +239,33 @@ function GroupsPage({ state, coveGroups, updatePlan }) {
         </table>
       )}
     </section>
+  );
+}
+
+/** The keywords as text. The text is the user's while they type; it becomes a list on each change and
+ * is tidied when they leave the box, so a comma or space just typed isn't taken away. */
+function KeywordEditor({ keywords, onChange }) {
+  const joined = keywords.join(", ");
+  const [text, setText] = useState(joined);
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setText(joined); }, [joined]);
+  const parse = (value) => [...new Map(value.split(/[,\n]/).map((k) => k.trim()).filter(Boolean).map((k) => [k.toLowerCase(), k])).values()];
+  return (
+    <textarea className="tgo-keywords" rows={3} value={text} aria-label="Keywords" placeholder="beach, pool, hotel room"
+      onFocus={() => { editing.current = true; }}
+      onChange={(e) => { setText(e.target.value); onChange(parse(e.target.value)); }}
+      onBlur={(e) => { editing.current = false; const list = parse(e.target.value); setText(list.join(", ")); onChange(list); }} />
+  );
+}
+
+function StashKeywords({ categories }) {
+  const tags = categories.flatMap((c) => c.tags || []);
+  if (!categories.length) return null;
+  return (
+    <details className="tgo-stashwords tgo-small">
+      <summary className="tgo-muted">and {plural(tags.length, "StashDB tag")} from {categories.map((c) => c.name).join(", ")}</summary>
+      <div className="tgo-stashlist">{tags.join(", ")}</div>
+    </details>
   );
 }
 
