@@ -89,7 +89,7 @@ public sealed class TagOrganizerExtension : FullExtensionBase
                 await Store.SetAsync(Plan.StoreKey, JsonSerializer.Serialize(plan, Json.Options), ct);
                 var scan = await LoadAsync<ScanResult>(ScanResult.StoreKey, ct);
                 var stash = await LoadAsync<StashCache>(StashCache.StoreKey, ct);
-                return Results.Json(new { plan, suggestions = scan is null ? null : Suggester.Suggest(scan.Tags, plan, stash) }, Json.Options);
+                return Results.Json(new { plan, suggestions = scan is null ? null : Suggester.SuggestAll(scan.Tags, plan, stash) }, Json.Options);
             })
             .RequireCovePermission(Permissions.TagsWrite)
             .WithName("TagOrganizerSavePlan");
