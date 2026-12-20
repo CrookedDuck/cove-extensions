@@ -15,6 +15,10 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 
 The paths below give the patched layout.
 
+## Cove player: fall back to a transcode instead of "Playback could not reconnect"
+
+Some files the browser cannot play Direct do not raise the error Cove's player watches for. The browser reports them as a network error or just stalls, so the player reloads the file three times and then shows **Playback could not reconnect.**, with nothing in the server log, while picking a resolution such as 1080p from the quality menu plays the file. [`patches/cove-direct-playback-transcode-fallback.patch`](patches/cove-direct-playback-transcode-fallback.patch) makes the player switch to the transcode on its own once Direct has used up its retries while the server is answering. The notice still appears if the transcode fails too, or if you picked Direct yourself. Apply it to a Cove checkout with `git apply` (made against Cove `dae02df`; it applies together with the settings patch) and rebuild Cove.
+
 
 ## Segment Cleanup
 
