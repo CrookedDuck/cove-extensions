@@ -30,7 +30,7 @@ public sealed class SegmentCountExtension : FullExtensionBase
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
         .AddSlot("video-card-content", "SegmentCountBadge")
-        .AddSettingsTab(SettingsTab, "Segment Count", icon: "map-pin", order: 285,
+        .AddSettingsTab(SettingsTab, "Segment Count", icon: "map-pin", order: 285, parentTabKey: "my-lists-wall",
             description: "Which segments the count on video cards includes.")
         .AddSettingsSection(SettingsTab, "Segment Count", "SegmentCountSettings", id: "segment-count-settings")
         .Build();

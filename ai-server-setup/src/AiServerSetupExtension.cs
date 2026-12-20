@@ -50,7 +50,7 @@ public sealed class AiServerSetupExtension : FullExtensionBase
     private CloudServer Cloud => _cloud ?? throw new InvalidOperationException("AI Server Setup is still starting.");
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
-        .AddSettingsTab(SettingsTab, "AI Server Setup", SettingsTabLayout.Page, order: 295, icon: "cpu",
+        .AddSettingsTab(SettingsTab, "AI Server Setup", SettingsTabLayout.Page, order: 295, icon: "cpu", parentTabKey: "data-sources",
             description: "Run the AI server on a rented vast.ai GPU or on your own computer, and connect AI Core to it.")
         .AddSettingsSection(SettingsTab, "AI Server Setup", "AiServerSetupPage", id: "ai-server-setup-page")
         .Build();

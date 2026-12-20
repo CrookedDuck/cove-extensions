@@ -1,7 +1,7 @@
 {
   "id": "io.github.crookedduck.image-duplicates",
   "name": "Image Duplicates",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Finds images that look the same from their perceptual hashes, picks the best copy of each (most pixels, then the larger file), merges the others' tags, performers and galleries into it and removes them.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/image-duplicates",
