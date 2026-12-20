@@ -100,6 +100,10 @@ public sealed class Plan
                 || plan.Groups.Any(g => g.Key == group.Key || string.Equals(g.Name, group.Name, StringComparison.OrdinalIgnoreCase)))
                 continue;
             var after = defaults.Take(i).Reverse().Select(d => plan.Groups.FindIndex(g => g.Key == d.Key)).FirstOrDefault(x => x >= 0, -1);
+            // Its keywords move to it from the groups that had them before (bed and couch from Location to Surfaces).
+            var mine = new HashSet<string>(group.Keywords, StringComparer.OrdinalIgnoreCase);
+            foreach (var other in plan.Groups)
+                other.Keywords = (other.Keywords ?? []).Where(k => !mine.Contains(k.Trim())).ToList();
             plan.Groups.Insert(after + 1, group);
         }
     }
