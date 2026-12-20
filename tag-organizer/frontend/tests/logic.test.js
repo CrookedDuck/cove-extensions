@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSteps, checks, splitParts, choose, choiceOf, describeSteps, finalTarget, fromSuggestion, matches, runStep, tabOf, undoRun } from "../src/logic.js";
+import { buildSteps, checks, splitParts, choose, choiceOf, breakLoops, describeSteps, finalTarget, fromSuggestion, matches, runStep, tabOf, undoRun } from "../src/logic.js";
 
 const groups = [{ key: "acts", name: "Acts" }, { key: "location", name: "Location" }, { key: "traits", name: "Performer traits" }];
 const T = (id, name, extra = {}) => ({ id, name, aliases: [], parentIds: [], videos: 1, segments: 0, performers: 0, images: 0, galleries: 0, groupId: null, ...extra });
@@ -261,13 +261,27 @@ test("a split puts the parts on the tag's videos and segments, and undo takes it
   assert.equal(again, snapshot);
 });
 
-test("split checks: parts follow merges, and a merge into a split tag is refused", () => {
+test("split checks: parts follow merges, and a merge into a split tag is allowed", () => {
   const tags = [T(1, "Doggy Anal"), T(2, "Doggy"), T(3, "Doggystyle"), T(4, "Anal"), T(5, "doggy anal")];
   const decisions = { 1: { action: "split", partIds: [2, 4] }, 2: { action: "merge", targetId: 3 }, 5: { action: "merge", targetId: 1 } };
   assert.deepEqual(splitParts(1, decisions), [3, 4]);
   const problems = checks(tags, decisions, groups);
   assert.equal(problems[1], undefined);
-  assert.match(problems[5][0], /which is split/);
+  // Merging into a tag that is split later is fine: the split moves the links on.
+  assert.equal(problems[5], undefined);
   assert.match(checks(tags, { 1: { action: "split", partIds: [4] } }, groups)[1][0], /at least two/);
   assert.match(checks(tags, { 1: { action: "split", partIds: [2, 4] }, 4: { action: "delete" } }, groups)[1][0], /Anal is deleted/);
+});
+
+test("the Merge step ignores later splits and deletes, and circles can be taken back", () => {
+  const tags = [T(1, "Cowgirl"), T(2, "Riding"), T(3, "Reverse Cowgirl Anal"), T(4, "rca"), T(5, "Unused")];
+  // 3 is split later and 5 deleted later; merging into them is fine in this step.
+  const decisions = { 3: { action: "split", partIds: [1, 2] }, 4: { action: "merge", targetId: 3 }, 5: { action: "delete" } };
+  assert.deepEqual(checks(tags, decisions, groups, "merge"), {});
+  // An old 1 → 2 and today's 2 → 1 go round; the old one goes, and the one just made stays.
+  const loop = { 1: { action: "merge", targetId: 2, group: "positions" }, 2: { action: "merge", targetId: 1 } };
+  assert.match(checks(tags, loop, groups, "merge")[1][0], /circle/);
+  const fixed = breakLoops(loop, { 2: { action: "merge", targetId: 1 } });
+  assert.deepEqual(fixed, { 1: { group: "positions" }, 2: { action: "merge", targetId: 1 } });
+  assert.deepEqual(breakLoops(loop, {}, [1]), { 1: { action: "merge", targetId: 2, group: "positions" } });
 });
