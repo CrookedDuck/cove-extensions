@@ -522,6 +522,30 @@ function TagPicker({ value, onPick, byId, placeholder, data }) {
   );
 }
 
+// The group a row goes to, picked right in the row. It shows the decision once there is one, else the suggestion,
+// and picking anything decides the row, keeping the suggested parents.
+function GroupCombo({ tag, suggestion, decision, plan, onEdit }) {
+  const valueOf = (x) => !x ? "" : x.action === "keep" || x.action === "traits" ? x.group || "" : x.action === "delete" || x.action === "leave" ? x.action : "";
+  const suggested = valueOf(suggestion);
+  const value = decision ? valueOf(decision) : suggested;
+  const label = (k, l) => (k === suggested && suggestion?.action !== "leave" ? `${l} (suggested)` : l);
+  const pick = (v) => {
+    if (v === "delete" || v === "leave") return onEdit({ action: v });
+    // Like the number keys: a tag on videos that goes to the traits group moves to performers.
+    const traits = v === plan.traitsGroup && tag.videos > 0;
+    onEdit({ action: traits ? "traits" : "keep", group: v });
+  };
+  return (
+    <select className={SELECT + " tgo-combo" + (decision ? " tgo-combo-decided" : "")} value={value} aria-label={`Group for ${tag.name}`}
+      onChange={(e) => e.target.value && pick(e.target.value)}>
+      {!value ? <option value="">{suggestion ? "No group found" : "Pick a group"}</option> : null}
+      {plan.groups.map((g) => <option key={g.key} value={g.key}>{label(g.key, g.name)}</option>)}
+      <option value="delete">{label("delete", "Delete the tag")}</option>
+      <option value="leave">Leave as it is</option>
+    </select>
+  );
+}
+
 function TagRow({ stage, index, tag, suggestion, decision, problems, focused, onFocus, ticked, onTick, plan, byId, groupName, coveGroupName, onAccept, onEdit, onClear }) {
   const choice = choiceOf(stage, decision);
   const d = choice ? decision : null;
@@ -548,7 +572,8 @@ function TagRow({ stage, index, tag, suggestion, decision, problems, focused, on
         {tag.parentIds.length ? <div className="tgo-muted">under {tag.parentIds.map((p) => byId.get(p)?.name ?? p).join(", ")}</div> : null}
       </td>
       <td className="tgo-small">
-        <div>{suggestionText(suggestion, byId, groupName)} {suggestion?.confidence && suggestion.confidence !== "none" ? <span className={`tgo-chip tgo-conf-${suggestion.confidence}`}>{CONFIDENCE[suggestion.confidence]}</span> : null}</div>
+        {stage === "group" ? <GroupCombo tag={tag} suggestion={suggestion} decision={d} plan={plan} onEdit={onEdit} /> : null}
+        <div>{stage === "group" ? null : suggestionText(suggestion, byId, groupName)} {suggestion?.confidence && suggestion.confidence !== "none" ? <span className={`tgo-chip tgo-conf-${suggestion.confidence}`}>{CONFIDENCE[suggestion.confidence]}</span> : null}</div>
         <div className="tgo-muted">{suggestion?.reason}</div>
       </td>
       <td className="tgo-decision">
@@ -559,11 +584,6 @@ function TagRow({ stage, index, tag, suggestion, decision, problems, focused, on
             </select>
             {stage === "merge" && choice === "rename" ? (
               <input className={SELECT + " tgo-picker"} placeholder="New name" value={d.newName || ""} data-rename={tag.id} onChange={(e) => onEdit({ action: "rename", newName: e.target.value })} />
-            ) : null}
-            {stage === "group" && (choice === "keep" || choice === "traits") ? (
-              <select className={SELECT} value={d.group || ""} onChange={(e) => onEdit({ group: e.target.value || undefined })} aria-label="Group">
-                <option value="">Pick a group</option>{plan.groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
-              </select>
             ) : null}
             {stage === "merge" && choice === "merge" ? <TagPicker value={d.targetId} byId={byId} placeholder="Tag to merge into" onPick={(id) => onEdit({ targetId: id })} data={{ "data-merge": tag.id }} /> : null}
             {stage === "tidy" && choice === "tidy" ? (
