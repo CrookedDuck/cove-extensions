@@ -13,7 +13,7 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 | Segment Count | My Settings, beneath Lists & Cards |
 | Send to Cadence | Extensions |
 
-The paths below give the patched layout.
+The paths below give the patched layout. Title Fixer has no settings; it works from the Videos page.
 
 
 ## Segment Cleanup
@@ -317,6 +317,39 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `tag-organizer/artifacts/TagOrganizer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test tag-organizer/tests` and `npm test --prefix tag-organizer/frontend`.
+
+## Title Fixer
+
+**Title Fixer** finds videos whose title is only the file name, often just random characters, and lets you type proper titles one after another.
+
+**Find them.** The Videos page gets the filter **Title from file name**. It combines with Cove's other filters and can be saved like them:
+
+- **Needs a title**: everything worth fixing. That is random and untidy names, and videos without a title, for which Cove shows the file name.
+- **Random characters**: no readable words, such as `aB3kf9QzLm`, `9f86d081884c7d65`, `VID_20210503_142233` or a bare number. A title that is plainly random also counts when the file has been renamed since.
+- **Untidy file name**: has words, but also dots, underscores, resolutions, site names or ids, such as `Red.Dress.1080p.WEB.x264-GRP`.
+- **Any file name**: every title that equals the name of one of the video's files, also when it reads well (`Red Dress`).
+
+Use **≠** for the opposite. The check knows English words and the letter patterns of European names, and leaves other scripts alone. Short random names that could be a word (`wovona`) can be missed, and a rare name can be taken for noise.
+
+**Fix them.** Press **Fix titles** in the Videos toolbar. It goes through what the list shows, with your filters, search and order, and narrows it to titles that need fixing. You can also select videos and press **Fix titles** in the selection bar, or choose **Fix title** in the **⋮** menu of a video's page.
+
+- **One by one** plays the preview clip (or shows the cover) next to the title field, which already holds the best suggestion. Press Enter to save and go to the next video. Page Down skips, Page Up goes back, Alt+1 to 9 picks a suggestion and Escape closes. Click a performer, the studio, the date or a tag to add it at the cursor.
+- **List** shows 24 videos at a time with a title field each. Enter saves one row, **Save N titles** saves all that are filled in.
+- **Undo** takes back the last save. **Keep as it is** takes a video off the list with the title it has.
+
+Suggestions come from the title stored in the video file, the tidied file name (`mybigfatgreekwedding` becomes "My Big Fat Greek Wedding"), the video's web addresses, its folder, and its performers with the studio or date. A folder with more than three videos and the performers are offered but not filled in.
+
+Files are not renamed. Cove gives an extension filter two seconds and at most 50,000 videos; 49,000 videos took under a second in a test. If a larger library reports a limit, narrow the list with another filter first. Reading the title inside a file needs ffprobe (Cove's configured path, next to its ffmpeg, or on `PATH`).
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./title-fixer/package.sh
+```
+
+Upload `title-fixer/artifacts/TitleFixer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test title-fixer/tests` and `npm test --prefix title-fixer/frontend`.
 
 ## Tag Thumbnails
 

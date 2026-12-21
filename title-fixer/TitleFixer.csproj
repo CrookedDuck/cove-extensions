@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>TitleFixer</RootNamespace>
+    <!-- Distro-built .NET SDKs (Fedora, Arch, Ubuntu…) ship without prune data for the ASP.NET Core
+         framework reference and fail restore with NETSDK1226. Nothing here depends on that data. -->
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="extension.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <None Include="dist/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**;frontend/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Path Parser's splitter for run-together words, and its English word list (see path-parser/data/WORDS-LICENSE.txt). -->
+    <Compile Include="../path-parser/src/WordSplitter.cs;../path-parser/src/PathAnalyzer.cs" LinkBase="shared" />
+    <EmbeddedResource Include="../path-parser/data/words.txt.gz" LogicalName="PathParser.words.txt.gz" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Cove.Sdk" Version="1.7.0" />
+  </ItemGroup>
+</Project>
