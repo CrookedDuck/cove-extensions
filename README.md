@@ -331,13 +331,13 @@ Ratings, plays and likes are those of the signed-in user.
 
 **Picture** sets which frame is used:
 
-- **Frame of the tag, else the cover** (default): when the video has a segment with the tag, the frame at the start of that segment, so the picture shows the tag happening. Segments you marked come before detected ones. Other videos give their cover.
+- **Frame of the tag, else the cover** (default): when the video has a segment with the tag, the frame at the start of that segment, so the picture shows the tag happening. Segments you marked come before detected ones. The frame is taken from the video file at full resolution with ffmpeg (Cove's configured path, or on `PATH`), not from Cove's segment picture, which is a small sprite tile until Generate makes segment covers. VR videos and files inside a zip use Cove's picture. Other videos give their cover.
 - **Cover**: the video's cover.
 - **Only frames of the tag**: only videos with a segment for the tag.
 
 Options:
 
-- **Use tagged images too**: images with the tag are candidates as well.
+- **Use tagged images too**: images with the tag are candidates as well. Two of each tag's candidates are kept for its images (eight in **Find picture**), so videos with many plays don't push them out.
 - **Use the videos of sub-tags**: a tag with no videos of its own, such as a parent tag, takes its picture from its sub-tags' videos.
 - **A different video for each tag where possible**: when one video is the best for many tags, each tag takes the next best video that no other tag uses. Tags with the fewest videos choose first.
 - **Quality**: leaves out videos and images below a resolution (360p up to 4K). It reads the shorter side of the sharpest file, so a 1080×1920 portrait video counts as 1080p. Files Cove has no size for stay in. The tag page's **Find picture** has the same choice.

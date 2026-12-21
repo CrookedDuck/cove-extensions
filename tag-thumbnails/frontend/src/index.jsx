@@ -5,7 +5,7 @@ import { createPortal } from "@cove/runtime/react-dom";
 import { useQueryClient } from "@cove/runtime/react-query";
 import { extensionFetch } from "@cove/runtime/api";
 import {
-  DEFAULT_SETTINGS, PICTURES, RANKS, RESOLUTIONS, applyRequest, assign, candidateKey, candidateUrl, describe, kindLabel, normalizeSettings,
+  DEFAULT_SETTINGS, PICTURES, RANKS, RESOLUTIONS, applyRequest, assign, candidateKey, candidateUrl, previewUrl, describe, kindLabel, normalizeSettings,
   plural, runPool, setAll, undoable,
 } from "./logic.js";
 import "./style.css";
@@ -40,7 +40,8 @@ async function setTagPicture(tagId, candidate) {
   const step = applyRequest(tagId, candidate);
   let response;
   if (step.kind === "upload") {
-    const frame = await extensionFetch(step.from, { timeoutMs: 60_000 });
+    let frame = await extensionFetch(step.from, { timeoutMs: 90_000 });
+    if (!frame.ok && step.fallback) frame = await extensionFetch(step.fallback, { timeoutMs: 60_000 });
     if (!frame.ok) throw new Error(`The frame could not be read: ${await errorText(frame)}`);
     const blob = await frame.blob();
     const type = blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg";
@@ -111,7 +112,7 @@ export function TagThumbnailsPage() {
     try {
       const r = await api("POST", BASE + "/candidates", {
         rank: settings.rank, seed: nextSeed, picture: settings.picture, images: settings.images,
-        children: settings.children, which: settings.which, minResolution: settings.minResolution, perTag: 8,
+        children: settings.children, which: settings.which, minResolution: settings.minResolution, perTag: 8, imageSlots: 2,
       });
       setResult(r);
       setChosen({});
@@ -312,7 +313,7 @@ function TagCard({ tag, pick, skipped, onChoose, onSkip }) {
   return (
     <article className={skipped ? "tth-card tth-card-off" : "tth-card"}>
       <div className="tth-main">
-        {pick ? <Picture candidate={pick} max={480} className="tth-main-img" /> : <div className="tth-empty">Left out</div>}
+        {pick ? <Picture candidate={pick} max={480} full className="tth-main-img" /> : <div className="tth-empty">Left out</div>}
         {pick ? <span className="tth-badge">{kindLabel(pick)}</span> : null}
       </div>
       <div className="tth-body">
@@ -343,10 +344,13 @@ function TagCard({ tag, pick, skipped, onChoose, onSkip }) {
   );
 }
 
-function Picture({ candidate, max, className }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <div className={`tth-missing ${className ?? ""}`}>No picture</div>;
-  return <img className={className} src={candidateUrl(candidate, max)} alt="" loading="lazy" onError={() => setFailed(true)} />;
+// full: the frame from the video file for a segment (what Set stores), falling back to Cove's own picture.
+function Picture({ candidate, max, className, full }) {
+  const [step, setStep] = useState(full ? 0 : 1);
+  useEffect(() => setStep(full ? 0 : 1), [candidateKey(candidate), full]);
+  if (step > 1) return <div className={`tth-missing ${className ?? ""}`}>No picture</div>;
+  const src = step === 0 ? previewUrl(candidate, max) : candidateUrl(candidate, max);
+  return <img className={className} src={src} alt="" loading="lazy" onError={() => setStep((s) => s + 1)} />;
 }
 
 function History({ runs, busy, onUndo }) {
@@ -417,7 +421,7 @@ function TagPicker({ tag, onClose }) {
   useEffect(() => {
     let cancelled = false;
     setData(null);
-    api("POST", BASE + "/candidates", { rank, picture, minResolution, images: true, children: true, tagIds: [tag.id], perTag: 24, seed: Date.now() % 100000 })
+    api("POST", BASE + "/candidates", { rank, picture, minResolution, images: true, children: true, tagIds: [tag.id], perTag: 24, imageSlots: 8, seed: Date.now() % 100000 })
       .then((r) => { if (!cancelled) setData(r.tags?.[0] ?? { candidates: [] }); })
       .catch((e) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
@@ -467,13 +471,19 @@ function TagPicker({ tag, onClose }) {
           {data?.picture === "own" ? <span className="tth-muted tth-small">Choosing one replaces the picture this tag has.</span> : null}
         </div>
         {error ? <p className="tth-error">{error}</p> : null}
+        {data?.belowQuality ? (
+          <p className="tth-muted tth-small">
+            {plural(data.belowQuality, "video or image", "videos or images")} with this tag {data.belowQuality === 1 ? "is" : "are"} below {RESOLUTIONS.find(([k]) => k === minResolution)?.[1] ?? "the quality setting"} and not shown.
+            {" "}<button type="button" className="tth-link" onClick={() => setMinResolution(0)}>Show all resolutions</button>
+          </p>
+        ) : null}
         {!data ? <p className="tth-muted">Finding pictures…</p> : !data.candidates.length ? (
           <p className="tth-muted">No video or image with this tag{picture === "frame-only" ? " has a segment for it" : ""}{minResolution ? ` at ${RESOLUTIONS.find(([k]) => k === minResolution)?.[1] ?? minResolution}` : ""}.</p>
         ) : (
           <div className="tth-picks">
             {data.candidates.map((c) => (
               <button key={candidateKey(c)} type="button" className="tth-pick" disabled={!!saving} onClick={() => choose(c)}>
-                <Picture candidate={c} max={360} />
+                <Picture candidate={c} max={360} full />
                 <span className="tth-pick-text">
                   <span className="tth-pick-title">{kindLabel(c)} · {c.title}</span>
                   <span className="tth-muted">{saving === candidateKey(c) ? "Setting…" : describe(c) || (c.via ? `via ${c.via}` : "\u00a0")}</span>

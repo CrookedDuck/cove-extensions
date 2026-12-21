@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using CoveConfiguration = Cove.Core.Interfaces.CoveConfiguration;
 
 namespace TagThumbnails;
 
@@ -26,7 +28,15 @@ public sealed class TagThumbnailsExtension : FullExtensionBase
     private const string SettingsKey = "settings";
     private const string RunsKey = "runs";
     
+    private CoveConfiguration? _config;
+
     private string RouteBase => "/api/extensions/" + Id;
+
+    public override Task InitializeAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        _config = services.GetService<CoveConfiguration>();
+        return base.InitializeAsync(services, ct);
+    }
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
         .AddSettingsTab(SettingsTab, "Tag Thumbnails", SettingsTabLayout.Page, order: 293, icon: "image", parentTabKey: "data-sources",
@@ -61,6 +71,19 @@ public sealed class TagThumbnailsExtension : FullExtensionBase
             })
             .RequireCovePermission(Permissions.TagsRead, Permissions.VideosRead)
             .WithName("TagThumbnailsCandidates");
+
+        // The frame where a segment starts, at the video's full resolution, for the page to upload as the tag picture.
+        // With max, the frame is scaled down to fit (for the preview). 404 when there is no file to read (VR, inside a zip, missing) or ffmpeg fails; the page then uses Cove's picture.
+        endpoints.MapGet(RouteBase + "/frame/{segmentId:int}", async (int segmentId, int? max, DbContext db, CancellationToken ct) =>
+            {
+                if (await Frames.FindAsync(db, segmentId, ct) is not { } found)
+                    return Results.NotFound(new { error = "No video file to take the frame from." });
+                var source = found with { Max = Math.Clamp(max ?? 0, 0, 8192) };
+                var jpeg = await Frames.GrabAsync(Frames.Locate(_config?.FfmpegPath), source, ct);
+                return jpeg is null ? Results.NotFound(new { error = "ffmpeg could not take the frame." }) : Results.File(jpeg, "image/jpeg");
+            })
+            .RequireCovePermission(Permissions.SegmentsRead, Permissions.VideosRead)
+            .WithName("TagThumbnailsFrame");
 
         // The picture each tag has now, so Undo only takes away pictures that are still the ones it set.
         endpoints.MapPost(RouteBase + "/current", async (IdsRequest body, DbContext db, CancellationToken ct) =>

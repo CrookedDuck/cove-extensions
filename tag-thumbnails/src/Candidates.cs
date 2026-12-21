@@ -7,15 +7,17 @@ namespace TagThumbnails;
 /// <summary>What the preview asks for. Picture: "frame" (the frame where the tag happens, else the cover),
 /// "cover" or "frame-only". Which: "missing" (tags with no picture) or "scraped" (also tags whose only picture
 /// came from a scraper or StashDB). TagIds, when given, are taken whatever picture they have. MinResolution leaves out
-/// videos and images whose sharpest file has a shorter side below it (720 for 720p); files Cove has no size for stay in.</summary>
+/// videos and images whose sharpest file has a shorter side below it (720 for 720p); files Cove has no size for stay in.
+/// ImageSlots keeps room for that many of the tag's images among its candidates, so videos with many plays don't push
+/// every image out.</summary>
 public sealed record CandidateRequest(
-    string? Rank, int? Seed, string? Picture, bool? Images, bool? Children, string? Which, List<int>? TagIds, int? PerTag, int? MinResolution = null);
+    string? Rank, int? Seed, string? Picture, bool? Images, bool? Children, string? Which, List<int>? TagIds, int? PerTag, int? MinResolution = null, int? ImageSlots = null);
 
 public sealed record Candidate(
     string Kind, int Id, int VideoId, string Title, double? At, int? Rating, int Plays, int Likes, double Watched, string? Via, int Resolution = 0);
 
 public sealed record TagCandidates(
-    int Id, string Name, string Picture, int Videos, int Images, List<Candidate> Candidates);
+    int Id, string Name, string Picture, int Videos, int Images, List<Candidate> Candidates, int BelowQuality = 0);
 
 public static class Candidates
 {
@@ -113,10 +115,12 @@ public static class Candidates
                          .Select(f => new { ImageId = f.ImageId!.Value, f.Width, f.Height }).ToListAsync(ct))
                 imageRes[f.ImageId] = Math.Max(imageRes.GetValueOrDefault(f.ImageId), Resolution.ShortSide(f.Width, f.Height));
         var minRes = Math.Max(0, request.MinResolution ?? 0);
-        foreach (var id in videos.Keys.Where(id => !Resolution.Passes(videoRes.GetValueOrDefault(id), minRes)).ToList())
-            videos.Remove(id);
-        foreach (var id in images.Keys.Where(id => !Resolution.Passes(imageRes.GetValueOrDefault(id), minRes)).ToList())
-            images.Remove(id);
+        var lowVideos = videos.Keys.Where(id => !Resolution.Passes(videoRes.GetValueOrDefault(id), minRes)).ToHashSet();
+        var lowImages = images.Keys.Where(id => !Resolution.Passes(imageRes.GetValueOrDefault(id), minRes)).ToHashSet();
+        foreach (var id in lowVideos) videos.Remove(id);
+        foreach (var id in lowImages) images.Remove(id);
+        var lowVideosOfTag = videoLinks.Where(l => lowVideos.Contains(l.VideoId)).ToLookup(l => l.TagId, l => l.VideoId);
+        var lowImagesOfTag = imageLinks.Where(l => lowImages.Contains(l.ImageId)).ToLookup(l => l.TagId, l => l.ImageId);
 
         var videoStats = new Dictionary<int, UserEngagementSnapshot>();
         foreach (var chunk in videos.Keys.Chunk(2000))
@@ -153,8 +157,6 @@ public static class Candidates
             var picks = new List<Candidate>();
             foreach (var source in Ranking.Order(sources, rank, (request.Seed ?? 0) ^ tag.Id))
             {
-                if (picks.Count >= perTag)
-                    break;
                 if (source.Kind == "image")
                 {
                     var from = imageVia[source.Id];
@@ -169,7 +171,10 @@ public static class Candidates
                 picks.Add(new Candidate(segment is null ? "video" : "segment", segment?.Id ?? source.Id, source.Id, videos[source.Id].Title,
                     segment?.Start, source.Rating, source.Plays, source.Likes, source.Watched, viaTag == tag.Id ? null : names.GetValueOrDefault(viaTag), videoRes.GetValueOrDefault(source.Id)));
             }
-            result.Add(new TagCandidates(tag.Id, tag.Name, tagPicture, tag.VideoCount, tag.ImageCount, picks));
+            var slots = Math.Clamp(request.ImageSlots ?? 2, 0, perTag);
+            var belowQuality = members.SelectMany(m => lowVideosOfTag[m]).Distinct().Count() + members.SelectMany(m => lowImagesOfTag[m]).Distinct().Count();
+            result.Add(new TagCandidates(tag.Id, tag.Name, tagPicture, tag.VideoCount, tag.ImageCount,
+                Slots.Take(picks, perTag, slots, c => c.Kind == "image"), belowQuality));
         }
         var order = allTags.ToDictionary(t => t.Id, t => t.SortName ?? t.Name);
         return (result.OrderBy(t => order[t.Id], StringComparer.OrdinalIgnoreCase).ToList(), counts);
@@ -198,4 +203,21 @@ public static class Resolution
 
     /// <summary>A file of unknown size (0) passes, so a library Cove has not probed yet isn't emptied.</summary>
     public static bool Passes(int shortSide, int min) => min <= 0 || shortSide <= 0 || shortSide >= min;
+}
+
+public static class Slots
+{
+    /// <summary>The first <paramref name="count"/> items in rank order, with room kept for up to <paramref name="reserved"/>
+    /// of the special ones (images): when fewer of them made the cut, the lowest-ranked others make way for the next ones.
+    /// The result stays in rank order.</summary>
+    public static List<T> Take<T>(IReadOnlyList<T> ranked, int count, int reserved, Func<T, bool> special)
+    {
+        var top = ranked.Take(count).ToList();
+        var missing = Math.Min(reserved, ranked.Count(special)) - top.Count(special);
+        if (missing <= 0)
+            return top;
+        var extra = ranked.Skip(count).Where(special).Take(missing).ToHashSet();
+        var drop = top.Where(x => !special(x)).Reverse().Take(extra.Count).ToHashSet();
+        return ranked.Where(x => (top.Contains(x) && !drop.Contains(x)) || extra.Contains(x)).ToList();
+    }
 }
