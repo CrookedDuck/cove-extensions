@@ -1,0 +1,19 @@
+{
+  "id": "io.github.crookedduck.tag-thumbnails",
+  "name": "Tag Thumbnails",
+  "version": "0.1.0",
+  "description": "Finds a picture for every tag that has none: the frame where the tag happens, or the cover, of its best rated, most played or most liked video, or one of its images. Review the picks, apply them, and undo a run.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/tag-thumbnails",
+  "kind": "extension",
+  "categories": ["tools"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "TagThumbnails.dll",
+  "jsBundle": "dist/bundle.js",
+  "cssBundle": "dist/bundle.css",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": [], "scraperRuntime": [], "downloaderRuntime": [] }
+}

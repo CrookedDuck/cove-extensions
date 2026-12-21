@@ -6,7 +6,7 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 
 | Extension | Settings group |
 | --- | --- |
-| Path Parser, Tag Organizer, AI Server Setup | Data Sources & Data |
+| Path Parser, Tag Organizer, Tag Thumbnails, AI Server Setup | Data Sources & Data |
 | Image Duplicates | Operations, beneath Duplicates |
 | Segment Cleanup, Video Check | Operations, beneath Maintenance |
 | Gallery Organizer | Library |
@@ -317,3 +317,41 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `tag-organizer/artifacts/TagOrganizer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test tag-organizer/tests` and `npm test --prefix tag-organizer/frontend`.
+
+## Tag Thumbnails
+
+**Tag Thumbnails** finds a picture for every tag that has none. Open **Settings → Data Sources & Data → Tag Thumbnails** (`/settings/tag-thumbnails`) and press **Find pictures**.
+
+Each tag's picture comes from its best video or image. **Pick from the** sets what "best" means:
+
+- **Best overall**: your rating counts most, then likes, plays and watch time. A video you rated low comes after unrated ones.
+- **Best rated**, **Most played**, **Most liked** (O count), **Most watched** (total watch time), **Recently played**, **Newest**, or **Random** (press **Shuffle** for other picks).
+
+Ratings, plays and likes are those of the signed-in user.
+
+**Picture** sets which frame is used:
+
+- **Frame of the tag, else the cover** (default): when the video has a segment with the tag, the frame at the start of that segment, so the picture shows the tag happening. Segments you marked come before detected ones. Other videos give their cover.
+- **Cover**: the video's cover.
+- **Only frames of the tag**: only videos with a segment for the tag.
+
+Options:
+
+- **Use tagged images too**: images with the tag are candidates as well.
+- **Use the videos of sub-tags**: a tag with no videos of its own, such as a parent tag, takes its picture from its sub-tags' videos.
+- **A different video for each tag where possible**: when one video is the best for many tags, each tag takes the next best video that no other tag uses. Tags with the fewest videos choose first.
+- **Tags**: tags without a picture, or also tags with only a scraped picture (from StashDB or a scraper). A picture you chose yourself is never replaced.
+
+The preview shows the pick for each tag and up to seven other candidates. Click a candidate to use it, or clear **Set** to leave the tag out. Press **Set N pictures** to apply them. Cove stores the pictures with its own tag image API. **History** lists every run; **Undo** takes back the pictures of a run that have not been changed since.
+
+On a tag's page, **Find picture** shows the candidates for that one tag. Click one to set it.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./tag-thumbnails/package.sh
+```
+
+Upload `tag-thumbnails/artifacts/TagThumbnails.zip` through **Install from ZIP**. Tests: `dotnet test tag-thumbnails/tests` and `npm test --prefix tag-thumbnails/frontend`.
