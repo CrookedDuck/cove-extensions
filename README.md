@@ -6,7 +6,7 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 
 | Extension | Settings group |
 | --- | --- |
-| Path Parser, Tag Organizer, Tag Thumbnails, AI Server Setup | Data Sources & Data |
+| Path Parser, Tag Organizer, Tag Thumbnails, Music Finder, AI Server Setup | Data Sources & Data |
 | Image Duplicates | Operations, beneath Duplicates |
 | Segment Cleanup, Video Check | Operations, beneath Maintenance |
 | Gallery Organizer | Library |
@@ -75,6 +75,30 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `video-check/artifacts/VideoCheck.zip` through **Install from ZIP**. Tests: `dotnet test video-check/tests` (the ffmpeg tests run when ffmpeg is installed) and `npm test --prefix video-check/frontend`.
+
+## Music Finder
+
+**Music Finder** recognises the music in a video with Shazam and saves the song as the custom field **TrackId** (`Artist - Title`) and its genre as **Genre**. Existing fields with these names are used, also ones imported from Stash (`track_id`, "Track ID").
+
+- **One video**: open the **Music** tab on the video's page. **Identify at the player's position** listens to 12 seconds from where the player is. **Listen to the whole video** listens every 30 seconds and lists each song with its times. Nothing is saved until you press **Save**, which replaces the video's TrackId and Genre.
+- **Several videos**: select them and pick **Find music**. The job listens at 5 spots in each video and saves the song heard at most of them. It skips videos that have a TrackId and keeps an existing Genre. A song heard only once is saved only when it matches Shazam's recording exactly in speed and pitch; the job lists the others.
+- **The library**: **Find music in every video without a TrackId** in the settings, or the task **Find the music in videos**, which can run on a schedule. Both leave out videos where nothing was found before, until you press **Try … again**.
+
+After listening to a whole video with more than one stretch of music, each stretch is also saved as a segment. The times are as exact as the spacing between the spots. Turn this off, change the spacing and the number of spots, or let jobs listen to whole videos under **Settings → Data Sources & Data → Music Finder** (`/settings/music-finder`).
+
+Shazam has no public API. The extension uses the connection of Shazam's own app, which Shazam's terms don't allow and which can stop working at any time. It asks one question at a time, at least 2 seconds apart, waits when Shazam says there were too many, and stops a job after three videos in a row without an answer. Only a fingerprint of the sound is sent, never the sound or anything about the video. Cove's server needs to reach `amp.shazam.com`.
+
+Needs ffmpeg (Cove's configured path, or on `PATH`) and Cove 1.7.0 or newer.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./music-finder/package.sh
+```
+
+Upload `music-finder/artifacts/MusicFinder.zip` through **Install from ZIP**. Tests: `dotnet test music-finder/tests` (the ffmpeg tests run when ffmpeg is installed) and `npm test --prefix music-finder/frontend`. Set `MUSIC_FINDER_SHAZAM_URL` for Cove to use a stand-in for Shazam while testing.
 
 ## Segment Count
 
