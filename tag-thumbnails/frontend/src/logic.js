@@ -1,5 +1,7 @@
 // Tag Thumbnails: the parts of the page that need no browser, so they can be tested with node --test.
 
+export const FRAME_BASE = "/api/extensions/io.github.crookedduck.tag-thumbnails/frame";
+
 export const RANKS = [
   ["best", "Best overall", "Rating first, then likes, plays and watch time"],
   ["rating", "Best rated", "Your rating; unrated videos come after rated ones"],
@@ -57,6 +59,12 @@ export function sourceKey(c) {
   return c.kind === "image" ? `image:${c.id}` : `video:${c.videoId}`;
 }
 
+/** The preview's big picture: for a segment, the frame from the video file, since Cove's own segment picture can be a
+ * small sprite tile until Generate makes segment covers. */
+export function previewUrl(c, max = 480) {
+  return c.kind === "segment" ? `${FRAME_BASE}/${c.id}?max=${max}` : candidateUrl(c, max);
+}
+
 export function candidateUrl(c, max = 360) {
   const q = max ? `?max=${max}` : "";
   if (c.kind === "segment") return `/api/segments/${c.id}/image${q}`;
@@ -101,7 +109,8 @@ export function setAll(skipped, tags, value) {
 /** What Cove is asked to do for one pick. Segment frames are uploaded; covers and images are set by source. */
 export function applyRequest(tagId, c) {
   if (c.kind === "segment") {
-    return { kind: "upload", from: candidateUrl(c, 0), to: `/api/tags/${tagId}/image` };
+    // The full-resolution frame from the video file first; Cove's own segment picture if that can't be made.
+    return { kind: "upload", from: `${FRAME_BASE}/${c.id}`, fallback: candidateUrl(c, 0), to: `/api/tags/${tagId}/image` };
   }
   return {
     kind: "source",

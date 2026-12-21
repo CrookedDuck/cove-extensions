@@ -113,4 +113,49 @@ public class RankingTests
         Assert.True(Resolution.Passes(0, 1080));
         Assert.True(Resolution.Passes(360, 0));
     }
+
+    [Fact]
+    public void SlotsKeepRoomForImagesInRankOrder()
+    {
+        string[] ranked = ["v1", "v2", "v3", "v4", "i1", "v5", "i2", "i3"];
+        bool IsImage(string x) => x.StartsWith('i');
+        Assert.Equal(["v1", "v2", "i1", "i2"], Slots.Take(ranked, 4, 2, IsImage));
+        Assert.Equal(["v1", "v2", "v3", "v4"], Slots.Take(ranked, 4, 0, IsImage));
+        Assert.Equal(["v1", "v2", "v3", "v4", "i1"], Slots.Take(ranked, 5, 1, IsImage));
+        Assert.Equal(["v1", "i1"], Slots.Take(["v1", "v2", "i1"], 2, 5, IsImage));
+        Assert.Equal(["i1", "i2"], Slots.Take(["i1", "i2", "v1"], 2, 1, IsImage));
+    }
+
+    [Fact]
+    public void FrameIsTakenFullSizeAtTheSegmentStart()
+    {
+        var args = Frames.Arguments(new Frames.Source("/media/a b.mp4", 12.5));
+        Assert.Equal(["-ss", "12.5", "-i", "/media/a b.mp4"], args.Skip(4).Take(4));
+        Assert.DoesNotContain(args, a => a.StartsWith("scale"));
+        Assert.Equal("pipe:1", args[^1]);
+        Assert.Contains(Frames.Arguments(new Frames.Source("/a.mp4", 0, 480)), a => a.StartsWith("scale='min(iw,480)'"));
+    }
+
+    [Fact]
+    public async Task GrabTakesARealFrameWhenFfmpegIsThere()
+    {
+        var ffmpeg = Frames.Locate(null);
+        if (!File.Exists(ffmpeg))
+            return;
+        var video = Path.Combine(Path.GetTempPath(), $"tth-{Guid.NewGuid():N}.mp4");
+        var make = System.Diagnostics.Process.Start(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=1920x1080:d=3", "-pix_fmt", "yuv420p", video]);
+        await make!.WaitForExitAsync();
+        try
+        {
+            var jpeg = await Frames.GrabAsync(ffmpeg, new Frames.Source(video, 1.5), CancellationToken.None);
+            Assert.NotNull(jpeg);
+            Assert.Equal(0xFF, jpeg![0]);
+            Assert.Equal(0xD8, jpeg[1]);
+            Assert.Null(await Frames.GrabAsync(ffmpeg, new Frames.Source(video + ".missing", 0), CancellationToken.None));
+        }
+        finally
+        {
+            File.Delete(video);
+        }
+    }
 }

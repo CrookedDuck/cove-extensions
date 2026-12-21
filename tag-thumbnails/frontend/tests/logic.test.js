@@ -44,7 +44,7 @@ test("a choice by hand wins and reserves its video; skipped tags get nothing", (
 });
 
 test("segment frames are uploaded, covers and images set by source", () => {
-  assert.deepEqual(applyRequest(7, seg(5, 10)), { kind: "upload", from: "/api/segments/5/image", to: "/api/tags/7/image" });
+  assert.deepEqual(applyRequest(7, seg(5, 10)), { kind: "upload", from: "/api/extensions/io.github.crookedduck.tag-thumbnails/frame/5", fallback: "/api/segments/5/image", to: "/api/tags/7/image" });
   assert.deepEqual(applyRequest(7, cover(10)).body, { videoId: 10 });
   assert.deepEqual(applyRequest(7, image(3)).body, { imageId: 3 });
   assert.equal(candidateUrl(image(3), 160), "/api/stream/image/3/thumbnail?max=160");

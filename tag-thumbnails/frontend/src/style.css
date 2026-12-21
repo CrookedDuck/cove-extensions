@@ -62,3 +62,4 @@
 .tth-pick img, .tth-pick .tth-missing { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #0b0c10; }
 .tth-pick-text { display: grid; gap: 2px; padding: 6px 8px; font-size: 0.75rem; }
 .tth-pick-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tth-link { text-decoration: underline; color: var(--color-accent, #6d5dfc); background: none; border: 0; padding: 0; cursor: pointer; }
