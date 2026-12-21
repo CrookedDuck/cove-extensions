@@ -78,6 +78,13 @@ export function assign(tags, { distinct = true, chosen = {}, skipped = {} } = {}
   return picks;
 }
 
+/** Marks every tag in the list as skipped (true) or selected (false), keeping the other tags as they are. */
+export function setAll(skipped, tags, value) {
+  const next = { ...skipped };
+  for (const t of tags) next[t.id] = value;
+  return next;
+}
+
 /** What Cove is asked to do for one pick. Segment frames are uploaded; covers and images are set by source. */
 export function applyRequest(tagId, c) {
   if (c.kind === "segment") {
