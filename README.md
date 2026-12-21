@@ -340,6 +340,7 @@ Options:
 - **Use tagged images too**: images with the tag are candidates as well.
 - **Use the videos of sub-tags**: a tag with no videos of its own, such as a parent tag, takes its picture from its sub-tags' videos.
 - **A different video for each tag where possible**: when one video is the best for many tags, each tag takes the next best video that no other tag uses. Tags with the fewest videos choose first.
+- **Quality**: leaves out videos and images below a resolution (360p up to 4K). It reads the shorter side of the sharpest file, so a 1080×1920 portrait video counts as 1080p. Files Cove has no size for stay in. The tag page's **Find picture** has the same choice.
 - **Tags**: tags without a picture, or also tags with only a scraped picture (from StashDB or a scraper). A picture you chose yourself is never replaced.
 
 The preview shows the pick for each tag and up to seven other candidates. Click a candidate to use it, or clear **Set** to leave the tag out. **Select all** and **Deselect all** tick or clear every tag, or only the tags that match the search. Press **Set N pictures** to apply them. Cove stores the pictures with its own tag image API. **History** lists every run; **Undo** takes back the pictures of a run that have not been changed since.

@@ -5,7 +5,7 @@ import { createPortal } from "@cove/runtime/react-dom";
 import { useQueryClient } from "@cove/runtime/react-query";
 import { extensionFetch } from "@cove/runtime/api";
 import {
-  DEFAULT_SETTINGS, PICTURES, RANKS, applyRequest, assign, candidateKey, candidateUrl, describe, kindLabel, normalizeSettings,
+  DEFAULT_SETTINGS, PICTURES, RANKS, RESOLUTIONS, applyRequest, assign, candidateKey, candidateUrl, describe, kindLabel, normalizeSettings,
   plural, runPool, setAll, undoable,
 } from "./logic.js";
 import "./style.css";
@@ -111,7 +111,7 @@ export function TagThumbnailsPage() {
     try {
       const r = await api("POST", BASE + "/candidates", {
         rank: settings.rank, seed: nextSeed, picture: settings.picture, images: settings.images,
-        children: settings.children, which: settings.which, perTag: 8,
+        children: settings.children, which: settings.which, minResolution: settings.minResolution, perTag: 8,
       });
       setResult(r);
       setChosen({});
@@ -227,6 +227,13 @@ export function TagThumbnailsPage() {
           </select>
           <span className="tth-muted tth-small">Pictures you chose yourself are never replaced.</span>
         </label>
+        <label className="tth-field">
+          <span>Quality</span>
+          <select className={SELECT} value={settings.minResolution} onChange={(e) => change({ minResolution: Number(e.target.value) })}>
+            {RESOLUTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <span className="tth-muted tth-small">Leaves out videos and images below it (the shorter side of their sharpest file).</span>
+        </label>
         <div className="tth-checks">
           <label><input type="checkbox" checked={settings.images} onChange={(e) => change({ images: e.target.checked })} /> Use tagged images too</label>
           <label><input type="checkbox" checked={settings.children} onChange={(e) => change({ children: e.target.checked })} /> Use the videos of sub-tags</label>
@@ -250,7 +257,7 @@ export function TagThumbnailsPage() {
           <div className="tth-summary">
             <div>
               <strong>{plural(withPick.length, "tag")}</strong> will get a picture.
-              {none.length ? <span className="tth-muted"> {plural(none.length, "tag")} {none.length === 1 ? "has" : "have"} no video or image to take one from.</span> : null}
+              {none.length ? <span className="tth-muted"> {plural(none.length, "tag")} {none.length === 1 ? "has" : "have"} no video or image to take one from{settings.minResolution ? ` at ${RESOLUTIONS.find(([k]) => k === settings.minResolution)?.[1]}` : ""}.</span> : null}
               {counts ? <span className="tth-muted tth-small"> {counts.tags.toLocaleString()} tags in all, {counts.none.toLocaleString()} without a picture, {counts.scraped.toLocaleString()} with only a scraped one.</span> : null}
             </div>
             <div className="tth-row">
@@ -393,6 +400,7 @@ function TagPicker({ tag, onClose }) {
   const queryClient = useQueryClient();
   const [rank, setRank] = useState("best");
   const [picture, setPictureKind] = useState("frame");
+  const [minResolution, setMinResolution] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState("");
@@ -402,17 +410,18 @@ function TagPicker({ tag, onClose }) {
       const st = normalizeSettings(s.settings);
       setRank(st.rank);
       setPictureKind(st.picture);
+      setMinResolution(st.minResolution);
     }).catch(() => {});
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     setData(null);
-    api("POST", BASE + "/candidates", { rank, picture, images: true, children: true, tagIds: [tag.id], perTag: 24, seed: Date.now() % 100000 })
+    api("POST", BASE + "/candidates", { rank, picture, minResolution, images: true, children: true, tagIds: [tag.id], perTag: 24, seed: Date.now() % 100000 })
       .then((r) => { if (!cancelled) setData(r.tags?.[0] ?? { candidates: [] }); })
       .catch((e) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
-  }, [tag.id, rank, picture]);
+  }, [tag.id, rank, picture, minResolution]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -452,11 +461,14 @@ function TagPicker({ tag, onClose }) {
           <select className={SELECT} value={picture} onChange={(e) => setPictureKind(e.target.value)} aria-label="Picture">
             {PICTURES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
+          <select className={SELECT} value={minResolution} onChange={(e) => setMinResolution(Number(e.target.value))} aria-label="Quality">
+            {RESOLUTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
           {data?.picture === "own" ? <span className="tth-muted tth-small">Choosing one replaces the picture this tag has.</span> : null}
         </div>
         {error ? <p className="tth-error">{error}</p> : null}
         {!data ? <p className="tth-muted">Finding pictures…</p> : !data.candidates.length ? (
-          <p className="tth-muted">No video or image with this tag{picture === "frame-only" ? " has a segment for it" : ""}.</p>
+          <p className="tth-muted">No video or image with this tag{picture === "frame-only" ? " has a segment for it" : ""}{minResolution ? ` at ${RESOLUTIONS.find(([k]) => k === minResolution)?.[1] ?? minResolution}` : ""}.</p>
         ) : (
           <div className="tth-picks">
             {data.candidates.map((c) => (

@@ -6,12 +6,13 @@ namespace TagThumbnails;
 
 /// <summary>What the preview asks for. Picture: "frame" (the frame where the tag happens, else the cover),
 /// "cover" or "frame-only". Which: "missing" (tags with no picture) or "scraped" (also tags whose only picture
-/// came from a scraper or StashDB). TagIds, when given, are taken whatever picture they have.</summary>
+/// came from a scraper or StashDB). TagIds, when given, are taken whatever picture they have. MinResolution leaves out
+/// videos and images whose sharpest file has a shorter side below it (720 for 720p); files Cove has no size for stay in.</summary>
 public sealed record CandidateRequest(
-    string? Rank, int? Seed, string? Picture, bool? Images, bool? Children, string? Which, List<int>? TagIds, int? PerTag);
+    string? Rank, int? Seed, string? Picture, bool? Images, bool? Children, string? Which, List<int>? TagIds, int? PerTag, int? MinResolution = null);
 
 public sealed record Candidate(
-    string Kind, int Id, int VideoId, string Title, double? At, int? Rating, int Plays, int Likes, double Watched, string? Via);
+    string Kind, int Id, int VideoId, string Title, double? At, int? Rating, int Plays, int Likes, double Watched, string? Via, int Resolution = 0);
 
 public sealed record TagCandidates(
     int Id, string Name, string Picture, int Videos, int Images, List<Candidate> Candidates);
@@ -100,6 +101,23 @@ public static class Candidates
                          .Select(i => new { i.Id, i.Title, i.CreatedAt }).ToListAsync(ct))
                 images[i.Id] = (TitleOf(i.Title, null, "Image " + i.Id), i.CreatedAt);
 
+        // The shorter side of each video's and image's sharpest file: 1080 for a 1920×1080 or a 1080×1920 file.
+        var videoRes = new Dictionary<int, int>();
+        foreach (var chunk in videos.Keys.Chunk(2000))
+            foreach (var f in await db.Set<VideoFile>().AsNoTracking().Where(f => f.VideoId != null && chunk.Contains(f.VideoId.Value))
+                         .Select(f => new { VideoId = f.VideoId!.Value, f.Width, f.Height }).ToListAsync(ct))
+                videoRes[f.VideoId] = Math.Max(videoRes.GetValueOrDefault(f.VideoId), Resolution.ShortSide(f.Width, f.Height));
+        var imageRes = new Dictionary<int, int>();
+        foreach (var chunk in images.Keys.Chunk(2000))
+            foreach (var f in await db.Set<ImageFile>().AsNoTracking().Where(f => f.ImageId != null && chunk.Contains(f.ImageId.Value))
+                         .Select(f => new { ImageId = f.ImageId!.Value, f.Width, f.Height }).ToListAsync(ct))
+                imageRes[f.ImageId] = Math.Max(imageRes.GetValueOrDefault(f.ImageId), Resolution.ShortSide(f.Width, f.Height));
+        var minRes = Math.Max(0, request.MinResolution ?? 0);
+        foreach (var id in videos.Keys.Where(id => !Resolution.Passes(videoRes.GetValueOrDefault(id), minRes)).ToList())
+            videos.Remove(id);
+        foreach (var id in images.Keys.Where(id => !Resolution.Passes(imageRes.GetValueOrDefault(id), minRes)).ToList())
+            images.Remove(id);
+
         var videoStats = new Dictionary<int, UserEngagementSnapshot>();
         foreach (var chunk in videos.Keys.Chunk(2000))
             foreach (var (id, s) in await engagement.GetVideoSnapshotsAsync(chunk, ct))
@@ -141,7 +159,7 @@ public static class Candidates
                 {
                     var from = imageVia[source.Id];
                     picks.Add(new Candidate("image", source.Id, 0, images[source.Id].Title, null, source.Rating, source.Plays, source.Likes, source.Watched,
-                        from == tag.Id ? null : names.GetValueOrDefault(from)));
+                        from == tag.Id ? null : names.GetValueOrDefault(from), imageRes.GetValueOrDefault(source.Id)));
                     continue;
                 }
                 var segment = picture == "cover" ? null : Segments.Pick(segmentsByVideo[source.Id]);
@@ -149,7 +167,7 @@ public static class Candidates
                     continue;
                 var viaTag = segment?.TagId ?? via[source.Id];
                 picks.Add(new Candidate(segment is null ? "video" : "segment", segment?.Id ?? source.Id, source.Id, videos[source.Id].Title,
-                    segment?.Start, source.Rating, source.Plays, source.Likes, source.Watched, viaTag == tag.Id ? null : names.GetValueOrDefault(viaTag)));
+                    segment?.Start, source.Rating, source.Plays, source.Likes, source.Watched, viaTag == tag.Id ? null : names.GetValueOrDefault(viaTag), videoRes.GetValueOrDefault(source.Id)));
             }
             result.Add(new TagCandidates(tag.Id, tag.Name, tagPicture, tag.VideoCount, tag.ImageCount, picks));
         }
@@ -172,4 +190,12 @@ public static class Candidates
         }
         return fallback;
     }
+}
+
+public static class Resolution
+{
+    public static int ShortSide(int width, int height) => width > 0 && height > 0 ? Math.Min(width, height) : 0;
+
+    /// <summary>A file of unknown size (0) passes, so a library Cove has not probed yet isn't emptied.</summary>
+    public static bool Passes(int shortSide, int min) => min <= 0 || shortSide <= 0 || shortSide >= min;
 }
