@@ -17,6 +17,16 @@ export const PICTURES = [
   ["frame-only", "Only frames of the tag"],
 ];
 
+export const RESOLUTIONS = [
+  [0, "Any resolution"],
+  [360, "360p or more"],
+  [480, "480p or more"],
+  [720, "720p or more"],
+  [1080, "1080p or more"],
+  [1440, "1440p or more"],
+  [2160, "4K (2160p) or more"],
+];
+
 export const DEFAULT_SETTINGS = {
   rank: "best",
   picture: "frame",
@@ -24,6 +34,7 @@ export const DEFAULT_SETTINGS = {
   children: true,
   which: "missing",
   distinct: true,
+  minResolution: 0,
 };
 
 export function normalizeSettings(raw) {
@@ -32,6 +43,8 @@ export function normalizeSettings(raw) {
   if (!PICTURES.some(([k]) => k === s.picture)) s.picture = DEFAULT_SETTINGS.picture;
   if (s.which !== "scraped") s.which = "missing";
   for (const key of ["images", "children", "distinct"]) s[key] = s[key] !== false;
+  s.minResolution = Number(s.minResolution);
+  if (!RESOLUTIONS.some(([k]) => k === s.minResolution)) s.minResolution = 0;
   return s;
 }
 
@@ -104,11 +117,19 @@ export function undoable(run, current) {
 
 export function describe(c) {
   const bits = [];
+  if (c.resolution > 0) bits.push(resolutionLabel(c.resolution));
   if (c.rating != null) bits.push(`${Math.round(c.rating / 20 * 10) / 10}★`);
   if (c.plays) bits.push(`${c.plays} ${c.plays === 1 ? "play" : "plays"}`);
   if (c.likes) bits.push(`${c.likes} ${c.likes === 1 ? "like" : "likes"}`);
   if (c.watched >= 60) bits.push(`${formatDuration(c.watched)} watched`);
   return bits.join(" · ");
+}
+
+/** 1080 → "1080p", 2160 → "4K". */
+export function resolutionLabel(shortSide) {
+  if (shortSide >= 4320) return "8K";
+  if (shortSide >= 2160) return "4K";
+  return `${shortSide}p`;
 }
 
 export function formatDuration(seconds) {

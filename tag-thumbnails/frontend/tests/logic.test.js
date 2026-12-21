@@ -57,11 +57,13 @@ test("undo takes back only pictures that are still the ones the run set", () => 
 
 test("settings fall back to the defaults", () => {
   assert.deepEqual(normalizeSettings({ rank: "nope", picture: "cover", images: false }),
-    { rank: "best", picture: "cover", images: false, children: true, which: "missing", distinct: true });
+    { rank: "best", picture: "cover", images: false, children: true, which: "missing", distinct: true, minResolution: 0 });
 });
 
 test("describe names rating, plays and likes", () => {
   assert.equal(describe({ rating: 80, plays: 3, likes: 1, watched: 3700 }), "4★ · 3 plays · 1 like · 1h 1m watched");
+  assert.equal(describe({ resolution: 1080, rating: 100 }), "1080p · 5★");
+  assert.equal(describe({ resolution: 2160 }), "4K");
 });
 
 test("runPool runs every item and reports failures", async () => {
@@ -75,4 +77,9 @@ test("select all and deselect all change only the listed tags", () => {
   assert.deepEqual(Object.keys(assign(tags, { skipped: none })), []);
   const back = setAll(none, tags.slice(0, 1), false);
   assert.deepEqual(Object.keys(assign(tags, { skipped: back })), ["1"]);
+});
+
+test("minResolution keeps known steps only", () => {
+  assert.equal(normalizeSettings({ minResolution: "720" }).minResolution, 720);
+  assert.equal(normalizeSettings({ minResolution: 999 }).minResolution, 0);
 });

@@ -101,4 +101,16 @@ public class RankingTests
         Assert.Equal(["a", "b"], runs.Select(r => r!["id"]!.GetValue<string>()));
         Assert.Equal(["b3"], RunStore.OurBlobs(runs));
     }
+
+    [Fact]
+    public void ResolutionUsesTheShorterSideAndLetsUnknownSizesThrough()
+    {
+        Assert.Equal(1080, Resolution.ShortSide(1920, 1080));
+        Assert.Equal(1080, Resolution.ShortSide(1080, 1920));
+        Assert.Equal(0, Resolution.ShortSide(0, 720));
+        Assert.True(Resolution.Passes(720, 720));
+        Assert.False(Resolution.Passes(480, 720));
+        Assert.True(Resolution.Passes(0, 1080));
+        Assert.True(Resolution.Passes(360, 0));
+    }
 }
