@@ -6,7 +6,7 @@ import { useQueryClient } from "@cove/runtime/react-query";
 import { extensionFetch } from "@cove/runtime/api";
 import {
   DEFAULT_SETTINGS, PICTURES, RANKS, applyRequest, assign, candidateKey, candidateUrl, describe, kindLabel, normalizeSettings,
-  plural, runPool, undoable,
+  plural, runPool, setAll, undoable,
 } from "./logic.js";
 import "./style.css";
 
@@ -255,6 +255,12 @@ export function TagThumbnailsPage() {
             </div>
             <div className="tth-row">
               <input className={INPUT} placeholder="Find a tag" value={search} onChange={(e) => { setSearch(e.target.value); setShown(PAGE); }} />
+              <button type="button" className={SECONDARY} disabled={!!busy || !visible.length}
+                title={search.trim() ? "Select the tags that match the search" : "Select every tag"}
+                onClick={() => setSkipped((m) => setAll(m, visible, false))}>Select all</button>
+              <button type="button" className={SECONDARY} disabled={!!busy || !visible.length}
+                title={search.trim() ? "Deselect the tags that match the search" : "Deselect every tag"}
+                onClick={() => setSkipped((m) => setAll(m, visible, true))}>Deselect all</button>
               {busy === "apply" ? (
                 <button type="button" className={SECONDARY} onClick={() => { stop.current = true; }}>Stop</button>
               ) : (

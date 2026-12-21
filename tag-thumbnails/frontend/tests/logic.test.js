@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyRequest, assign, candidateUrl, describe, normalizeSettings, runPool, undoable } from "../src/logic.js";
+import { applyRequest, assign, candidateUrl, describe, normalizeSettings, runPool, setAll, undoable } from "../src/logic.js";
 
 const seg = (id, videoId) => ({ kind: "segment", id, videoId, at: 12 });
 const cover = (id) => ({ kind: "video", id, videoId: id });
@@ -67,4 +67,12 @@ test("describe names rating, plays and likes", () => {
 test("runPool runs every item and reports failures", async () => {
   const results = await runPool([1, 2, 3], 2, async (n) => { if (n === 2) throw new Error("x"); return n * 2; });
   assert.deepEqual(results.map((r) => r.ok), [true, false, true]);
+});
+
+test("select all and deselect all change only the listed tags", () => {
+  const tags = [{ id: 1, candidates: [cover(10)] }, { id: 2, candidates: [cover(11)] }, { id: 3, candidates: [cover(12)] }];
+  const none = setAll({ 3: true }, tags.slice(0, 2), true);
+  assert.deepEqual(Object.keys(assign(tags, { skipped: none })), []);
+  const back = setAll(none, tags.slice(0, 1), false);
+  assert.deepEqual(Object.keys(assign(tags, { skipped: back })), ["1"]);
 });
