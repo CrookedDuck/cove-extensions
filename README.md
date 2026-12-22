@@ -6,14 +6,14 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 
 | Extension | Settings group |
 | --- | --- |
-| Path Parser, Tag Organizer, AI Server Setup | Data Sources & Data |
+| Path Parser, Tag Organizer, Tag Thumbnails, Music Finder, AI Server Setup | Data Sources & Data |
 | Image Duplicates | Operations, beneath Duplicates |
-| Segment Cleanup | Operations, beneath Maintenance |
+| Segment Cleanup, Video Check | Operations, beneath Maintenance |
 | Gallery Organizer | Library |
 | Segment Count | My Settings, beneath Lists & Cards |
 | Send to Cadence | Extensions |
 
-The paths below give the patched layout.
+The paths below give the patched layout. Title Fixer has no settings; it works from the Videos page.
 
 ## Cove player: fall back to a transcode instead of "Playback could not reconnect"
 
@@ -40,6 +40,69 @@ Clone [Cove](https://github.com/yourcove/cove) into a sibling directory named `c
 ```
 
 Upload `segment-cleanup/artifacts/SegmentCleanup.zip` through Cove's **Install from ZIP** option.
+
+## Video Check
+
+**Video Check** finds videos that the browser can't play on Direct, so the player has to transcode them while you watch, and converts them to MP4 files that play straight away, like Stash's transcode task. It also finds damaged and very low quality files so that you can remove them. Open **Settings → Operations → Maintenance → Video Check** (`/settings/video-check`) and press **Check library**.
+
+A video needs converting when its file is:
+
+- **Copy into MP4**: in a container the browser can't open (AVI, MKV, FLV…) with a picture and sound it can play. The streams are copied into an MP4 without re-encoding. This is lossless and takes seconds.
+- **Convert the sound**: AC-3, E-AC-3, DTS, TrueHD, WMA, MP2 or PCM sound. Cove's player starts AC-3, DTS and TrueHD on Direct and plays them with no sound. The picture is copied and the sound becomes AAC.
+- **Re-encode**: a picture the browser can't decode, such as Windows Media, DivX/Xvid, MPEG-2, VC-1, Motion JPEG or 10-bit H.264. The picture is re-encoded to 8-bit H.264 at the quality you set, with x264 or a GPU encoder (NVENC, Quick Sync, AMF, VideoToolbox).
+
+H.264, VP8, VP9 and AV1 in MP4, MOV or WebM play. HEVC and MKV play in some browsers only; tick **HEVC (H.265) plays in my browsers** or **MKV files play in my browsers** if they play on Direct for you. The rules follow Cove's own player (`ui/src/utils/directPlayCapability.ts`).
+
+The convert job writes the MP4 next to the original (same name, or `name.web.mp4` if that is taken), checks its length and streams, and adds it to the same video. Cove then makes it the video's primary file only when it shows the same footage (length and perceptual hash), so covers, previews, sprites, markers and segments stay valid. With **Delete the original after converting** (on by default) the original is then deleted from disk; otherwise it stays as an extra file. If Cove declines the swap, both files stay on the video and the job says why; converting again tries the attached MP4 instead of making another copy.
+
+To automate it:
+
+- **Convert new videos after each scan** converts what a scan adds, in a job that starts after the scan.
+- **Convert videos the browser can't play** and **Check video files for damage** are listed with Cove's other tasks, so they can run on a schedule.
+
+**Damaged and very low quality** lists:
+
+- files Cove could not read when it made their covers, or with no picture or length;
+- files the file check finds damaged. The quick check decodes a few seconds at the start, middle and end of each file, which finds broken files and downloads that stop early. **Every frame** decodes the whole file. Results are kept per file and checked again when the file changes;
+- files with fewer lines than the limit (360 by default; the shorter side, so portrait videos count) or fewer bits per pixel than the limit (0.02 in H.264 terms, weighted for HEVC, VP9 and AV1).
+
+Damaged videos are selected for you; low quality ones are not. Tick the confirmation and press **Delete** to remove the selected videos from Cove and their files from disk, with Cove's own video delete.
+
+Needs ffmpeg and ffprobe (Cove's configured paths, or on `PATH`) and Cove 1.7.0 or newer.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./video-check/package.sh
+```
+
+Upload `video-check/artifacts/VideoCheck.zip` through **Install from ZIP**. Tests: `dotnet test video-check/tests` (the ffmpeg tests run when ffmpeg is installed) and `npm test --prefix video-check/frontend`.
+
+## Music Finder
+
+**Music Finder** recognises the music in a video with Shazam and saves the song as the custom field **TrackId** (`Artist - Title`) and its genre as **Genre**. Existing fields with these names are used, also ones imported from Stash (`track_id`, "Track ID").
+
+- **One video**: open the **Music** tab on the video's page. **Identify at the player's position** listens to 12 seconds from where the player is. **Listen to the whole video** listens every 30 seconds and lists each song with its times. Nothing is saved until you press **Save**, which replaces the video's TrackId and Genre.
+- **Several videos**: select them and pick **Find music**. The job listens at 5 spots in each video and saves the song heard at most of them. It skips videos that have a TrackId and keeps an existing Genre. A song heard only once is saved only when it matches Shazam's recording exactly in speed and pitch; the job lists the others.
+- **The library**: **Find music in every video without a TrackId** in the settings, or the task **Find the music in videos**, which can run on a schedule. Both leave out videos where nothing was found before, until you press **Try … again**.
+
+After listening to a whole video with more than one stretch of music, each stretch is also saved as a segment. The times are as exact as the spacing between the spots. Turn this off, change the spacing and the number of spots, or let jobs listen to whole videos under **Settings → Data Sources & Data → Music Finder** (`/settings/music-finder`).
+
+Shazam has no public API. The extension uses the connection of Shazam's own app, which Shazam's terms don't allow and which can stop working at any time. It asks one question at a time, at least 2 seconds apart, waits when Shazam says there were too many, and stops a job after three videos in a row without an answer. Only a fingerprint of the sound is sent, never the sound or anything about the video. Cove's server needs to reach `amp.shazam.com`.
+
+Needs ffmpeg (Cove's configured path, or on `PATH`) and Cove 1.7.0 or newer.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./music-finder/package.sh
+```
+
+Upload `music-finder/artifacts/MusicFinder.zip` through **Install from ZIP**. Tests: `dotnet test music-finder/tests` (the ffmpeg tests run when ffmpeg is installed) and `npm test --prefix music-finder/frontend`. Set `MUSIC_FINDER_SHAZAM_URL` for Cove to use a stand-in for Shazam while testing.
 
 ## Segment Count
 
@@ -282,3 +345,75 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `tag-organizer/artifacts/TagOrganizer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test tag-organizer/tests` and `npm test --prefix tag-organizer/frontend`.
+
+## Title Fixer
+
+**Title Fixer** finds videos whose title is only the file name, often just random characters, and lets you type proper titles one after another.
+
+**Find them.** The Videos page gets the filter **Title from file name**. It combines with Cove's other filters and can be saved like them:
+
+- **Needs a title**: everything worth fixing. That is random and untidy names, and videos without a title, for which Cove shows the file name.
+- **Random characters**: no readable words, such as `aB3kf9QzLm`, `9f86d081884c7d65`, `VID_20210503_142233` or a bare number. A title that is plainly random also counts when the file has been renamed since.
+- **Untidy file name**: has words, but also dots, underscores, resolutions, site names or ids, such as `Red.Dress.1080p.WEB.x264-GRP`.
+- **Any file name**: every title that equals the name of one of the video's files, also when it reads well (`Red Dress`).
+
+Use **≠** for the opposite. The check knows English words and the letter patterns of European names, and leaves other scripts alone. Short random names that could be a word (`wovona`) can be missed, and a rare name can be taken for noise.
+
+**Fix them.** Press **Fix titles** in the Videos toolbar. It goes through what the list shows, with your filters, search and order, and narrows it to titles that need fixing. You can also select videos and press **Fix titles** in the selection bar, or choose **Fix title** in the **⋮** menu of a video's page.
+
+- **One by one** plays the preview clip (or shows the cover) next to the title field, which already holds the best suggestion. Press Enter to save and go to the next video. Page Down skips, Page Up goes back, Alt+1 to 9 picks a suggestion and Escape closes. Click a performer, the studio, the date or a tag to add it at the cursor.
+- **List** shows 24 videos at a time with a title field each. Enter saves one row, **Save N titles** saves all that are filled in.
+- **Undo** takes back the last save. **Keep as it is** takes a video off the list with the title it has.
+
+Suggestions come from the title stored in the video file, the tidied file name (`mybigfatgreekwedding` becomes "My Big Fat Greek Wedding"), the video's web addresses, its folder, and its performers with the studio or date. A folder with more than three videos and the performers are offered but not filled in.
+
+Files are not renamed. Cove gives an extension filter two seconds and at most 50,000 videos; 49,000 videos took under a second in a test. If a larger library reports a limit, narrow the list with another filter first. Reading the title inside a file needs ffprobe (Cove's configured path, next to its ffmpeg, or on `PATH`).
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./title-fixer/package.sh
+```
+
+Upload `title-fixer/artifacts/TitleFixer.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Tests: `dotnet test title-fixer/tests` and `npm test --prefix title-fixer/frontend`.
+
+## Tag Thumbnails
+
+**Tag Thumbnails** finds a picture for every tag that has none. Open **Settings → Data Sources & Data → Tag Thumbnails** (`/settings/tag-thumbnails`) and press **Find pictures**.
+
+Each tag's picture comes from its best video or image. **Pick from the** sets what "best" means:
+
+- **Best overall**: your rating counts most, then likes, plays and watch time. A video you rated low comes after unrated ones.
+- **Best rated**, **Most played**, **Most liked** (O count), **Most watched** (total watch time), **Recently played**, **Newest**, or **Random** (press **Shuffle** for other picks).
+
+Ratings, plays and likes are those of the signed-in user.
+
+**Picture** sets which frame is used:
+
+- **Frame of the tag, else the cover** (default): when the video has a segment with the tag, the frame at the start of that segment, so the picture shows the tag happening. Segments you marked come before detected ones. The frame is taken from the video file at full resolution with ffmpeg (Cove's configured path, or on `PATH`), not from Cove's segment picture, which is a small sprite tile until Generate makes segment covers. VR videos and files inside a zip use Cove's picture. Other videos give their cover.
+- **Cover**: the video's cover.
+- **Only frames of the tag**: only videos with a segment for the tag.
+
+Options:
+
+- **Use tagged images too**: images with the tag are candidates as well. Two of each tag's candidates are kept for its images (eight in **Find picture**), so videos with many plays don't push them out.
+- **Use the videos of sub-tags**: a tag with no videos of its own, such as a parent tag, takes its picture from its sub-tags' videos.
+- **A different video for each tag where possible**: when one video is the best for many tags, each tag takes the next best video that no other tag uses. Tags with the fewest videos choose first.
+- **Quality**: leaves out videos and images below a resolution (360p up to 4K). It reads the shorter side of the sharpest file, so a 1080×1920 portrait video counts as 1080p. Files Cove has no size for stay in. The tag page's **Find picture** has the same choice.
+- **Tags**: tags without a picture, or also tags with only a scraped picture (from StashDB or a scraper). A picture you chose yourself is never replaced.
+
+The preview shows the pick for each tag and up to seven other candidates. Click a candidate to use it, or clear **Set** to leave the tag out. **Select all** and **Deselect all** tick or clear every tag, or only the tags that match the search. Press **Set N pictures** to apply them. Cove stores the pictures with its own tag image API. **History** lists every run; **Undo** takes back the pictures of a run that have not been changed since.
+
+On a tag's page, **Find picture** shows the candidates for that one tag. Click one to set it.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./tag-thumbnails/package.sh
+```
+
+Upload `tag-thumbnails/artifacts/TagThumbnails.zip` through **Install from ZIP**. Tests: `dotnet test tag-thumbnails/tests` and `npm test --prefix tag-thumbnails/frontend`.

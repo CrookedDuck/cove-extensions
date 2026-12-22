@@ -1,0 +1,19 @@
+{
+  "id": "io.github.crookedduck.music-finder",
+  "name": "Music Finder",
+  "version": "0.1.0",
+  "description": "Recognises the music in a video with Shazam and saves the song and its genre as custom fields. Uses Shazam's unofficial connection, which can stop working.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/music-finder",
+  "kind": "extension",
+  "categories": ["videos", "metadata"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "MusicFinder.dll",
+  "jsBundle": "dist/bundle.js",
+  "cssBundle": "dist/bundle.css",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": ["amp.shazam.com"], "scraperRuntime": [], "downloaderRuntime": [] }
+}
