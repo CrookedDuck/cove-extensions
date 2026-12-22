@@ -87,4 +87,36 @@ public static class Library
         row.VideoId, row.Title, row.Path, Playability.Normalize(row.Format), Playability.Label(row.VideoCodec ?? ""),
         string.IsNullOrWhiteSpace(row.AudioCodec) ? "none" : Playability.Label(row.AudioCodec), row.Width, row.Height, row.Duration,
         row.Size, row.BitRate, verdict.Fix, verdict.Reasons, problem);
+
+    /// <summary>The toast after "Check and convert" on a video's page or a selection.</summary>
+    public static string ActionMessage(int count, IReadOnlyList<FileRow> rows, IReadOnlyList<FileRow> needs,
+        IReadOnlyDictionary<int, CheckResult> checks, Options options, bool deleteOriginal)
+    {
+        var replace = deleteOriginal ? " The original is deleted once the MP4 has replaced it." : " The original stays on the video as an extra file.";
+        const string follow = " Follow it under Jobs.";
+        if (count == 1)
+        {
+            if (rows.Count == 0)
+                return "Video Check: this video has no file to check.";
+            var row = rows[0];
+            if (row.InZip)
+                return "Video Check: the file is inside a zip, so it can't be converted.";
+            if (Damage(row, checks) is { } damage)
+                return $"Video Check is checking this video. It was already found damaged ({damage}), so it is converted only if it reads cleanly now.{follow}";
+            if (needs.Count == 0)
+                return $"Video Check is checking this video. It already plays in the browser, so it is converted only if the check finds a problem.{follow}";
+            var verdict = Judge(row, checks, options);
+            var what = verdict.Fix switch { Fix.Remux => "copying it into an MP4", Fix.Audio => "converting its sound", _ => "re-encoding it to H.264" };
+            return $"Video Check is checking this video, then {what} ({string.Join(", ", verdict.Reasons)}).{replace}{follow}";
+        }
+        if (needs.Count == 0)
+            return $"Video Check is checking {count} videos. They already play in the browser, so only those the check finds a problem in are converted.{follow}";
+        var fixes = needs.Select(r => Judge(r, checks, options).Fix).ToList();
+        var parts = new List<string>();
+        void Part(Fix fix, string text) { var n = fixes.Count(f => f == fix); if (n > 0) parts.Add($"{n} {text}"); }
+        Part(Fix.Remux, "copied into MP4");
+        Part(Fix.Audio, "with their sound converted");
+        Part(Fix.Video, "re-encoded");
+        return $"Video Check is checking {count} videos, then converting {(needs.Count == 1 ? "the one that needs" : $"the {needs.Count} that need")} it ({string.Join(", ", parts)}).{replace}{follow}";
+    }
 }

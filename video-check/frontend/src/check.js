@@ -92,3 +92,9 @@ export async function eachLimited(items, limit, work, onDone) {
   await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
   return done;
 }
+
+/** The video ids an action was invoked on: the page's video, or the selection in a list. */
+export function actionVideoIds(payload) {
+  const ids = payload?.entityIds ?? payload?.selectedIds ?? (payload?.entityId != null ? [payload.entityId] : []);
+  return [...new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0))];
+}
