@@ -26,4 +26,5 @@ test("the bundle registers the settings panel with Cove's component loader", asy
   const namespace = await import(url);
   const component = (namespace.default ?? namespace).components?.VideoCheckPage;
   assert.equal(typeof component, "function");
+  assert.equal(typeof (namespace.default ?? namespace).actionHandlers?.checkAndConvert, "function");
 });

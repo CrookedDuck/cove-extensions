@@ -1,6 +1,6 @@
 import React from "@cove/runtime/react";
 import { extensionFetch } from "@cove/runtime/api";
-import { ENCODERS, FIXES, PRESETS, countBy, eachLimited, filterVideos, formatBytes, formatDuration, keepPresent, plural, resolution, shortPath, tick, totalSize } from "./check.js";
+import { actionVideoIds, ENCODERS, FIXES, PRESETS, countBy, eachLimited, filterVideos, formatBytes, formatDuration, keepPresent, plural, resolution, shortPath, tick, totalSize } from "./check.js";
 import "./style.css";
 
 const { useEffect, useState } = React;
@@ -304,4 +304,12 @@ function VideoCheckPage() {
   </section>;
 }
 
-export default { components: { VideoCheckPage } };
+/** "Check and convert" on a video's page and for selected videos: queues the check and the conversion as one job. */
+async function checkAndConvert(_action, payload) {
+  const videoIds = actionVideoIds(payload);
+  if (!videoIds.length) return { message: "Video Check: no video selected." };
+  const started = await call("/check-and-convert", "POST", { videoIds });
+  return { message: started.message, jobId: started.jobId };
+}
+
+export default { components: { VideoCheckPage }, actionHandlers: { checkAndConvert } };

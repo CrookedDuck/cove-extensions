@@ -91,7 +91,14 @@ public sealed class VideoCheckExtension : FullExtensionBase
             description: "Find videos the browser can't play and convert them to MP4. Find damaged and very low quality files.",
             searchKeywords: ["transcode", "convert", "playable", "codec", "mp4", "browser", "direct", "damaged", "corrupt", "broken", "quality", "remux"])
         .AddSettingsSection(SettingsTab, "Video Check", "VideoCheckPage", id: "video-check-page")
+        // On a video's page and for videos selected in a list: check the file, then convert it if it needs it.
+        .AddAction("check-and-convert", "Check and convert", "toolbar", Videos,
+            icon: "film", handlerName: "checkAndConvert", order: 60)
+        .AddAction("check-and-convert-selected", "Check and convert", "bulk", Videos,
+            icon: "film", handlerName: "checkAndConvert", order: 60)
         .Build();
+
+    private static readonly string[] Videos = ["video"];
 
     protected override void DefineJobs()
     {
@@ -152,6 +159,27 @@ public sealed class VideoCheckExtension : FullExtensionBase
             .RequireCovePermission(Permissions.VideosWrite)
             .RequireCovePermission(Permissions.JobsRun)
             .WithName("VideoCheckConvert");
+
+        endpoints.MapPost(RouteBase + "/check-and-convert", async (ConvertRequest body, HttpContext http, DbContext db, CancellationToken ct) =>
+            {
+                var ids = (body.VideoIds ?? []).Where(id => id > 0).Distinct().ToList();
+                if (ids.Count == 0)
+                    return Results.BadRequest(new { error = "Pick at least one video." });
+                var principal = http.RequestServices.GetService<ICurrentPrincipalAccessor>()?.Current;
+                var options = await LoadOptionsAsync(ct);
+                var delete = body.DeleteOriginal ?? options.DeleteOriginal;
+                if (delete && principal?.Has(Permissions.VideosDeleteFile) != true)
+                    return Results.Json(new { error = "Deleting the originals needs permission to delete video files. Turn off \"Delete the original after converting\" in Video Check's settings, or ask an admin." }, statusCode: 403);
+                // What Cove's scan recorded, so the message can say what will happen before the file check confirms it.
+                var rows = await LoadRowsAsync(db, null, ids, ct);
+                var checks = await LoadChecksAsync(ct);
+                var needs = rows.Where(r => !r.InZip && Library.Damage(r, checks) is null && Library.Judge(r, checks, options).Fix != Fix.None).ToList();
+                var jobId = StartCheckAndConvert(principal, ids, options, delete);
+                return Results.Json(new { jobId, count = ids.Count, convert = needs.Count, message = Library.ActionMessage(ids.Count, rows, needs, checks, options, delete) }, Json);
+            })
+            .RequireCovePermission(Permissions.VideosWrite)
+            .RequireCovePermission(Permissions.JobsRun)
+            .WithName("VideoCheckCheckAndConvert");
 
         endpoints.MapPost(RouteBase + "/check-files", async (CheckRequest body, HttpContext http, DbContext db, CancellationToken ct) =>
             {
@@ -303,6 +331,53 @@ public sealed class VideoCheckExtension : FullExtensionBase
             }, exclusive: true);
     }
 
+    private string StartCheckAndConvert(CovePrincipal? principal, List<int> ids, Options options, bool deleteOriginal)
+    {
+        var description = $"Checking and converting {ids.Count} video{(ids.Count == 1 ? "" : "s")} to play in the browser{(deleteOriginal ? " (replacing originals)" : "")}";
+        return JobQueue.EnqueueFor(principal is null ? null : JobOwner.FromPrincipal(principal), "video-check-convert", description,
+            async (progress, ct) =>
+            {
+                try
+                {
+                    await RunUnitsAsync(ids, progress, (id, unit, token) => CheckThenConvertAsync(id, options, deleteOriginal, unit, token), ct);
+                }
+                finally
+                {
+                    await FlushChecksAsync();
+                }
+            });
+    }
+
+    /// <summary>
+    /// The quick file check, then the conversion. A damaged file is left alone, because converting it would only
+    /// copy the damage; the settings page lists it for removal.
+    /// </summary>
+    private async Task CheckThenConvertAsync(int videoId, Options options, bool deleteOriginal, IJobUnit unit, CancellationToken ct)
+    {
+        unit.Report(0, "Checking the file...");
+        var (row, result, skip) = await CheckFileAsync(videoId, thorough: false, p => unit.Report(p * 0.1, "Checking the file..."), ct);
+        if (skip is not null)
+        {
+            unit.Complete(JobUnitOutcome.Skipped, skip);
+            return;
+        }
+        if (result!.Health == Health.Damaged)
+        {
+            unit.Complete(JobUnitOutcome.Failed, $"Damaged: {result.Note} It was not converted. Video Check's settings page lists it under Damaged, where you can delete it.");
+            return;
+        }
+        await ConvertAsync(videoId, options, deleteOriginal, new OffsetUnit(unit, 0.1), ct);
+    }
+
+    /// <summary>Maps a conversion's progress into the part of the bar left after the file check.</summary>
+    private sealed class OffsetUnit(IJobUnit inner, double start) : IJobUnit
+    {
+        public JobUnitOutcome? Outcome => inner.Outcome;
+        public void Report(double progress, string? message = null) => inner.Report(start + ((1 - start) * progress), message);
+        public void Complete(JobUnitOutcome outcome, string? message = null) => inner.Complete(outcome, message);
+        public void Dispose() { }
+    }
+
     private async Task RunUnitsAsync(List<int> ids, HostProgress progress, Func<int, IJobUnit, CancellationToken, Task> work, CancellationToken ct, int parallel = 1)
     {
         var labels = new Dictionary<int, string>();
@@ -334,28 +409,34 @@ public sealed class VideoCheckExtension : FullExtensionBase
 
     private async Task CheckAsync(int videoId, bool thorough, IJobUnit unit, CancellationToken ct)
     {
+        var (_, result, skip) = await CheckFileAsync(videoId, thorough, p => unit.Report(p, null), ct);
+        if (skip is not null)
+        {
+            unit.Complete(JobUnitOutcome.Skipped, skip);
+            return;
+        }
+        unit.Complete(result!.Health == Health.Damaged ? JobUnitOutcome.Failed : JobUnitOutcome.Succeeded,
+            result.Health switch { Health.Ok => "Plays cleanly.", Health.Warning => result.Note, _ => "Damaged: " + result.Note });
+    }
+
+    /// <summary>Checks a video's primary file and records the result. Returns why it was skipped instead, when it was.</summary>
+    private async Task<(FileRow? Row, CheckResult? Result, string? Skip)> CheckFileAsync(int videoId, bool thorough, Action<double> progress, CancellationToken ct)
+    {
         FileRow? row = null;
         await InSystemScopeAsync(async services =>
             row = (await LoadRowsAsync(services.GetRequiredService<DbContext>(), null, [videoId], ct)).FirstOrDefault());
         if (row is null)
-        {
-            unit.Complete(JobUnitOutcome.Skipped, "The video or its file is gone.");
-            return;
-        }
+            return (null, null, "The video or its file is gone.");
         if (row.InZip)
-        {
-            unit.Complete(JobUnitOutcome.Skipped, "The file is inside a zip.");
-            return;
-        }
+            return (row, null, "The file is inside a zip.");
         var path = FilesystemPaths.ToNativePath(row.Path);
         CheckResult result;
         if (!File.Exists(path))
             result = new CheckResult(row.Size, Health.Damaged, "The file is missing from the disk.", false, thorough, DateTime.UtcNow);
         else
-            result = await FileCheck.RunAsync(Tools, path, row.Size, row.Duration, thorough, p => unit.Report(p, null), ct);
+            result = await FileCheck.RunAsync(Tools, path, row.Size, row.Duration, thorough, progress, ct);
         await SaveCheckAsync(row.FileId, result, CancellationToken.None);
-        unit.Complete(result.Health == Health.Damaged ? JobUnitOutcome.Failed : JobUnitOutcome.Succeeded,
-            result.Health switch { Health.Ok => "Plays cleanly.", Health.Warning => result.Note, _ => "Damaged: " + result.Note });
+        return (row, result, null);
     }
 
     private async Task ConvertAsync(int videoId, Options options, bool deleteOriginal, IJobUnit unit, CancellationToken ct)

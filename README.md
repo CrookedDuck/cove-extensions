@@ -56,6 +56,8 @@ H.264, VP8, VP9 and AV1 in MP4, MOV or WebM play. HEVC and MKV play in some brow
 
 The convert job writes the MP4 next to the original (same name, or `name.web.mp4` if that is taken), checks its length and streams, and adds it to the same video. Cove then makes it the video's primary file only when it shows the same footage (length and perceptual hash), so covers, previews, sprites, markers and segments stay valid. With **Delete the original after converting** (on by default) the original is then deleted from disk; otherwise it stays as an extra file. If Cove declines the swap, both files stay on the video and the job says why; converting again tries the attached MP4 instead of making another copy.
 
+**For one video, or a few:** open a video's **⋯ Operations** menu, or select videos in a list, and choose **Check and convert**. Video Check runs the quick file check on each one, then converts the ones that need it with the settings from its page, including **Delete the original after converting**. Damaged files are not converted. A message says what will happen, and the job shows the result for each video.
+
 To automate it:
 
 - **Convert new videos after each scan** converts what a scan adds, in a job that starts after the scan.

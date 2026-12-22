@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eachLimited, filterVideos, formatBytes, formatDuration, keepPresent, plural, shortPath, tick, totalSize } from "../src/check.js";
+import { actionVideoIds, eachLimited, filterVideos, formatBytes, formatDuration, keepPresent, plural, shortPath, tick, totalSize } from "../src/check.js";
 
 const videos = [
   { id: 1, fix: "remux", path: "/lib/a/one.mkv", videoCodec: "H.264", audioCodec: "AAC", size: 100 },
@@ -39,4 +39,11 @@ test("eachLimited runs everything and stops on an error", async () => {
   assert.equal(await eachLimited([1, 2, 3, 4], 2, async n => { seen.push(n); }), 4);
   assert.deepEqual(seen.sort(), [1, 2, 3, 4]);
   await assert.rejects(eachLimited([1, 2], 1, async n => { if (n === 1) throw new Error("no"); }), /no/);
+});
+
+test("actionVideoIds reads the page's video or the selection", () => {
+  assert.deepEqual(actionVideoIds({ entityIds: ["4"] }), [4]);
+  assert.deepEqual(actionVideoIds({ selectedIds: [3, "3", 9, "x", -1] }), [3, 9]);
+  assert.deepEqual(actionVideoIds({ entityId: 7 }), [7]);
+  assert.deepEqual(actionVideoIds(undefined), []);
 });

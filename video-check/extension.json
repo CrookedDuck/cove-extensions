@@ -1,7 +1,7 @@
 {
   "id": "io.github.crookedduck.video-check",
   "name": "Video Check",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Finds videos the browser can't play on Direct and converts them to MP4 files that do, like Stash's transcode task. Also finds damaged and very low quality files so you can remove them.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/video-check",
