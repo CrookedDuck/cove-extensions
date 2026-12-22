@@ -12,10 +12,12 @@ public sealed record VideoView(
 /// <summary>Sorts the library into what plays, what needs converting, what is damaged and what is very low quality.</summary>
 public static class Library
 {
-    public static Verdict Judge(FileRow row, IReadOnlyDictionary<int, CheckResult> checks, Options options)
+    /// <param name="drmHeader">Set when the caller read the file's header itself and found a DRM header there.</param>
+    public static Verdict Judge(FileRow row, IReadOnlyDictionary<int, CheckResult> checks, Options options, bool drmHeader = false)
     {
-        var tenBit = checks.TryGetValue(row.FileId, out var check) && check.Size == row.Size && check.TenBitH264;
-        return Playability.Judge(row.Format, row.VideoCodec, row.AudioCodec, options.Rules, tenBit);
+        var fresh = checks.TryGetValue(row.FileId, out var check) && check.Size == row.Size;
+        return Playability.Judge(row.Format, row.VideoCodec, row.AudioCodec, options.Rules,
+            fresh && check!.TenBitH264, drmHeader || (fresh && check!.DrmHeader));
     }
 
     /// <summary>True when the file has a check result for its current size (a thorough one, if asked).</summary>

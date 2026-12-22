@@ -68,11 +68,12 @@ public static class Planner
     /// arguments that make it. Null when the file already plays. Text subtitles come along as MP4 subtitles; picture
     /// subtitles (PGS, VobSub) can't go in an MP4 and are left out, and the notes say so.
     /// </summary>
-    public static ConversionPlan? Build(Probe probe, string sourceExtension, string input, string output, PlayRules rules, EncodeOptions encode)
+    public static ConversionPlan? Build(Probe probe, string sourceExtension, string input, string output, PlayRules rules, EncodeOptions encode,
+        bool drmHeader = false)
     {
         var video = probe.Video ?? throw new InvalidOperationException("The file has no video stream.");
         var audio = probe.Audio.ToList();
-        var verdict = Playability.Judge(sourceExtension, video.Codec, audio.FirstOrDefault()?.Codec, rules, IsUnplayableH264(video));
+        var verdict = Playability.Judge(sourceExtension, video.Codec, audio.FirstOrDefault()?.Codec, rules, IsUnplayableH264(video), drmHeader);
         // Cove only records the first audio stream; a later one that can't play is converted too.
         var fix = verdict.Fix;
         if (fix is Fix.None or Fix.Remux && audio.Any(a => !Playability.AudioPlays(a.Codec)))
@@ -81,6 +82,8 @@ public static class Planner
             return null;
 
         var notes = new List<string>();
+        if (drmHeader)
+            notes.Add("The leftover DRM header was removed.");
         // An MP4 can't hold VP8 or the older codecs as they are, so those are re-encoded whatever else they need.
         if (!Playability.FitsMp4(video.Codec))
             fix = Fix.Video;

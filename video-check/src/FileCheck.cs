@@ -10,7 +10,11 @@ public enum Health
 }
 
 /// <summary>What a file check found, recorded against the file's size so a replaced file is checked again.</summary>
-public sealed record CheckResult(long Size, Health Health, string? Note, bool TenBitH264, bool Thorough, DateTime CheckedAt);
+public sealed record CheckResult(long Size, Health Health, string? Note, bool TenBitH264, bool Thorough, DateTime CheckedAt)
+{
+    /// <summary>The file carries a leftover DRM header (pssh box), which makes Firefox wait for a key forever.</summary>
+    public bool DrmHeader { get; init; }
+}
 
 /// <summary>
 /// Reads files the way the player will. The quick check probes the file and decodes a few seconds at the start,
@@ -25,6 +29,7 @@ public static class FileCheck
     public static async Task<CheckResult> RunAsync(Ffmpeg ffmpeg, string path, long size, double knownDuration, bool thorough,
         Action<double>? progress, CancellationToken ct)
     {
+        var drmHeader = Mp4Boxes.IsMp4Path(path) && Mp4Boxes.HasPssh(path);
         Probe probe;
         try
         {
@@ -84,7 +89,7 @@ public static class FileCheck
         };
 
         CheckResult Result(Health health, string? note, bool tenBitH264 = false)
-            => new(size, health, note, tenBitH264, thorough, DateTime.UtcNow);
+            => new(size, health, note, tenBitH264, thorough, DateTime.UtcNow) { DrmHeader = drmHeader };
     }
 
     public static string Time(double seconds)

@@ -1,8 +1,16 @@
 diff --git a/ui/src/components/VideoPlayer.tsx b/ui/src/components/VideoPlayer.tsx
-index 39cd09a..d7fa0ab 100644
+index 39cd09a..cec298b 100644
 --- a/ui/src/components/VideoPlayer.tsx
 +++ b/ui/src/components/VideoPlayer.tsx
-@@ -2024,6 +2024,16 @@ export function VideoPlayer({
+@@ -99,6 +99,7 @@ const MEDIA_EVENT_TYPES = [
+   "timeupdate",
+   "progress",
+   "ended",
++  "encrypted",
+ ] as const;
+ 
+ function useMediaQuery(query: string) {
+@@ -2024,6 +2025,16 @@ export function VideoPlayer({
      changeQuality(target);
    };
  
@@ -19,8 +27,22 @@ index 39cd09a..d7fa0ab 100644
    // A browser that demuxes the container but cannot decode the video track raises no error: it plays
    // the audio over a frozen picture. Watch Direct playback of a file with a video stream for that and
    // move it to a transcode at the current position, with nothing shown beyond the quality indicator.
+@@ -2433,6 +2444,13 @@ export function VideoPlayer({
+         );
+       }
+     },
++    // Cove sets up no MediaKeys, so a file that declares DRM never plays on Direct. Firefox also raises this
++    // for clear files that kept a pssh box from their source, then waits for a key forever with no error.
++    // The transcode is a fresh file without that header.
++    encrypted: () => {
++      if (compatibilityLookupPending || suspended || activeEngineKey) return;
++      if (selectedQuality === "Direct") fallbackToTranscode();
++    },
+     waiting: (event) => {
+       const video = event.currentTarget as HTMLVideoElement;
+       recordMediaWaiting(video, playing || !video.paused ? "play" : "pause");
 diff --git a/ui/src/test/VideoPlayer.test.tsx b/ui/src/test/VideoPlayer.test.tsx
-index 66ad366..929c45d 100644
+index 66ad366..29890b6 100644
 --- a/ui/src/test/VideoPlayer.test.tsx
 +++ b/ui/src/test/VideoPlayer.test.tsx
 @@ -1169,7 +1169,7 @@ describe("VideoPlayer source lifecycle", () => {
@@ -40,13 +62,31 @@ index 66ad366..929c45d 100644
  
      for (const delay of [500, 1_000, 1_500]) {
        fireEvent.error(video);
-@@ -1193,6 +1192,39 @@ describe("VideoPlayer source lifecycle", () => {
+@@ -1193,6 +1192,57 @@ describe("VideoPlayer source lifecycle", () => {
      }
      fireEvent.error(video);
  
 +    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 +    expect(container.querySelector("source")?.getAttribute("src")).toContain("/api/stream/video/1/transcode");
 +    expect(container.querySelector("source")?.getAttribute("src")).toContain("start=36");
++  });
++
++  it("moves Direct playback to a transcode when the file declares DRM", () => {
++    const { container } = render(
++      <VideoPlayer
++        streamUrl="/api/stream/video/1"
++        format="mp4"
++        duration={120}
++        videoId={1}
++        detections={[]}
++        trackingEnabled={false}
++      />,
++    );
++    const video = container.querySelector("video") as HTMLVideoElement;
++    fireEvent(video, new Event("encrypted"));
++
++    expect(container.querySelector("source")?.getAttribute("src")).toContain("/api/stream/video/1/transcode");
++    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 +  });
 +
 +  it("offers an explicit playback retry after isolated media failures exhaust automatic retries", () => {
