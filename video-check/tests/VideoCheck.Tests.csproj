@@ -14,6 +14,7 @@
     <Compile Include="../src/ConversionPlan.cs" Link="ConversionPlan.cs" />
     <Compile Include="../src/Ffmpeg.cs" Link="Ffmpeg.cs" />
     <Compile Include="../src/FileCheck.cs" Link="FileCheck.cs" />
+    <Compile Include="../src/Mp4Boxes.cs" Link="Mp4Boxes.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

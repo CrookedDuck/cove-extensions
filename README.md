@@ -15,6 +15,10 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 
 The paths below give the patched layout. Title Fixer has no settings; it works from the Videos page.
 
+## Cove player: fall back to a transcode instead of "Playback could not reconnect"
+
+Some files the browser cannot play Direct do not raise the error Cove's player watches for. The browser reports them as a network error or just stalls, so the player reloads the file three times and then shows **Playback could not reconnect.**, with nothing in the server log, while picking a resolution such as 1080p from the quality menu plays the file. [`patches/cove-direct-playback-transcode-fallback.patch`](patches/cove-direct-playback-transcode-fallback.patch) makes the player switch to the transcode on its own once Direct has used up its retries while the server is answering. The notice still appears if the transcode fails too, or if you picked Direct yourself. It also switches straight away when the file declares DRM, which Firefox does for MP4s that kept a leftover DRM header (see Video Check below). Apply it to a Cove checkout with `git apply` (made against Cove `dae02df`; it applies together with the settings patch) and rebuild Cove.
+
 
 ## Segment Cleanup
 
@@ -46,6 +50,7 @@ A video needs converting when its file is:
 - **Copy into MP4**: in a container the browser can't open (AVI, MKV, FLV…) with a picture and sound it can play. The streams are copied into an MP4 without re-encoding. This is lossless and takes seconds.
 - **Convert the sound**: AC-3, E-AC-3, DTS, TrueHD, WMA, MP2 or PCM sound. Cove's player starts AC-3, DTS and TrueHD on Direct and plays them with no sound. The picture is copied and the sound becomes AAC.
 - **Re-encode**: a picture the browser can't decode, such as Windows Media, DivX/Xvid, MPEG-2, VC-1, Motion JPEG or 10-bit H.264. The picture is re-encoded to 8-bit H.264 at the quality you set, with x264 or a GPU encoder (NVENC, Quick Sync, AMF, VideoToolbox).
+- **Copy into MP4** also removes a **leftover DRM header** (a `pssh` box) from an MP4 whose picture and sound are not actually encrypted. Firefox takes any file with that header as encrypted and waits forever for a decryption key, so it never starts on Direct and Cove ends on **Playback could not reconnect.**, while Chrome plays it. The file check finds the header (press **Check files not checked yet**, or run the scheduled check), and new videos are checked for it when they are scanned. The streams are copied, and the header is blanked in the new file, because newer ffmpeg versions copy it across.
 
 H.264, VP8, VP9 and AV1 in MP4, MOV or WebM play. HEVC and MKV play in some browsers only; tick **HEVC (H.265) plays in my browsers** or **MKV files play in my browsers** if they play on Direct for you. The rules follow Cove's own player (`ui/src/utils/directPlayCapability.ts`).
 

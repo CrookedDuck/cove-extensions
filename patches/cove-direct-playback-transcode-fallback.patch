@@ -1,0 +1,122 @@
+diff --git a/ui/src/components/VideoPlayer.tsx b/ui/src/components/VideoPlayer.tsx
+index 39cd09a..cec298b 100644
+--- a/ui/src/components/VideoPlayer.tsx
++++ b/ui/src/components/VideoPlayer.tsx
+@@ -99,6 +99,7 @@ const MEDIA_EVENT_TYPES = [
+   "timeupdate",
+   "progress",
+   "ended",
++  "encrypted",
+ ] as const;
+ 
+ function useMediaQuery(query: string) {
+@@ -2024,6 +2025,16 @@ export function VideoPlayer({
+     changeQuality(target);
+   };
+ 
++  // Direct playback that used up its retries while the server answered was not a lost connection: the
++  // browser keeps failing on the file itself (it reports some demux and read failures as network errors,
++  // or stalls without any error). Move it to a transcode before telling the viewer playback failed; the
++  // reconnect notice stays for a transcode that fails too, and for a viewer who picked Direct.
++  useEffect(() => {
++    if (mediaRecoveryPhase !== "exhausted" || !isDirectSource || activeEngine || compatibilityLookupPending) return;
++    if (autoTranscodeTriedRef.current) return;
++    fallbackToTranscode();
++  });
++
+   // A browser that demuxes the container but cannot decode the video track raises no error: it plays
+   // the audio over a frozen picture. Watch Direct playback of a file with a video stream for that and
+   // move it to a transcode at the current position, with nothing shown beyond the quality indicator.
+@@ -2433,6 +2444,13 @@ export function VideoPlayer({
+         );
+       }
+     },
++    // Cove sets up no MediaKeys, so a file that declares DRM never plays on Direct. Firefox also raises this
++    // for clear files that kept a pssh box from their source, then waits for a key forever with no error.
++    // The transcode is a fresh file without that header.
++    encrypted: () => {
++      if (compatibilityLookupPending || suspended || activeEngineKey) return;
++      if (selectedQuality === "Direct") fallbackToTranscode();
++    },
+     waiting: (event) => {
+       const video = event.currentTarget as HTMLVideoElement;
+       recordMediaWaiting(video, playing || !video.paused ? "play" : "pause");
+diff --git a/ui/src/test/VideoPlayer.test.tsx b/ui/src/test/VideoPlayer.test.tsx
+index 66ad366..29890b6 100644
+--- a/ui/src/test/VideoPlayer.test.tsx
++++ b/ui/src/test/VideoPlayer.test.tsx
+@@ -1169,7 +1169,7 @@ describe("VideoPlayer source lifecycle", () => {
+     expect(video.currentTime).toBe(43);
+   });
+ 
+-  it("offers an explicit playback retry after isolated media failures exhaust automatic retries", () => {
++  it("moves Direct playback to a transcode once its automatic retries are used up while the server answers", () => {
+     vi.useFakeTimers();
+     const { container } = render(
+       <VideoPlayer
+@@ -1185,7 +1185,6 @@ describe("VideoPlayer source lifecycle", () => {
+     Object.defineProperty(video, "paused", { configurable: true, value: false });
+     Object.defineProperty(video, "error", { configurable: true, value: { code: 2 } });
+     video.currentTime = 36;
+-    loadMock.mockClear();
+ 
+     for (const delay of [500, 1_000, 1_500]) {
+       fireEvent.error(video);
+@@ -1193,6 +1192,57 @@ describe("VideoPlayer source lifecycle", () => {
+     }
+     fireEvent.error(video);
+ 
++    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
++    expect(container.querySelector("source")?.getAttribute("src")).toContain("/api/stream/video/1/transcode");
++    expect(container.querySelector("source")?.getAttribute("src")).toContain("start=36");
++  });
++
++  it("moves Direct playback to a transcode when the file declares DRM", () => {
++    const { container } = render(
++      <VideoPlayer
++        streamUrl="/api/stream/video/1"
++        format="mp4"
++        duration={120}
++        videoId={1}
++        detections={[]}
++        trackingEnabled={false}
++      />,
++    );
++    const video = container.querySelector("video") as HTMLVideoElement;
++    fireEvent(video, new Event("encrypted"));
++
++    expect(container.querySelector("source")?.getAttribute("src")).toContain("/api/stream/video/1/transcode");
++    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
++  });
++
++  it("offers an explicit playback retry after isolated media failures exhaust automatic retries", () => {
++    vi.useFakeTimers();
++    const { container } = render(
++      <VideoPlayer
++        streamUrl="/api/stream/video/1"
++        format="mp4"
++        duration={120}
++        videoId={1}
++        detections={[]}
++        trackingEnabled={false}
++      />,
++    );
++    const video = container.querySelector("video") as HTMLVideoElement;
++    Object.defineProperty(video, "paused", { configurable: true, value: false });
++    Object.defineProperty(video, "error", { configurable: true, value: { code: 2 } });
++    video.currentTime = 36;
++    loadMock.mockClear();
++
++    // Direct uses up its retries and moves to a transcode; the notice comes once that fails too.
++    for (let round = 0; round < 2; round += 1) {
++      for (const delay of [500, 1_000, 1_500]) {
++        fireEvent.error(video);
++        act(() => vi.advanceTimersByTime(delay));
++      }
++      fireEvent.error(video);
++    }
++    expect(container.querySelector("source")?.getAttribute("src")).toContain("/transcode");
++
+     expect(screen.getByRole("alert")).toHaveTextContent("Playback could not reconnect.");
+     loadMock.mockClear();
+     fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));

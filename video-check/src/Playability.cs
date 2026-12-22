@@ -40,6 +40,8 @@ public static class Playability
     // Audio kept as it is in the converted MP4. Opus, Vorbis and FLAC in MP4 are not safe in Safari.
     private static readonly HashSet<string> Mp4Audio = ["aac", "mp3"];
 
+    public const string DrmHeaderReason = "a leftover DRM header, which makes Firefox wait for a decryption key";
+
     public static string Normalize(string? value) => (value ?? "").Trim().ToLowerInvariant();
 
     public static bool VideoPlays(string? codec, PlayRules rules)
@@ -69,9 +71,11 @@ public static class Playability
     /// <summary>
     /// The fix a file needs, judged from what Cove stored when it scanned the file: the extension, and the
     /// codec of the first video and audio stream. <paramref name="tenBitH264"/> is set when a file check found an
-    /// H.264 stream with more than 8 bits or 4:2:2/4:4:4 colour, which no browser decodes.
+    /// H.264 stream with more than 8 bits or 4:2:2/4:4:4 colour, which no browser decodes. <paramref name="drmHeader"/>
+    /// is set when it found a leftover DRM header (pssh box), which Firefox takes as an encrypted file and stalls on.
     /// </summary>
-    public static Verdict Judge(string? format, string? videoCodec, string? audioCodec, PlayRules rules, bool tenBitH264 = false)
+    public static Verdict Judge(string? format, string? videoCodec, string? audioCodec, PlayRules rules, bool tenBitH264 = false,
+        bool drmHeader = false)
     {
         var reasons = new List<string>();
         var container = Normalize(format).TrimStart('.');
@@ -94,6 +98,8 @@ public static class Playability
         var containerOk = ContainerPlays(container, rules);
         if (!containerOk)
             reasons.Add($"{(container.Length == 0 ? "unknown" : container.ToUpperInvariant())} file");
+        if (drmHeader)
+            reasons.Add(DrmHeaderReason);
 
         if (video.Length == 0 || !videoOk)
             return new Verdict(video.Length == 0 ? Fix.None : Fix.Video, reasons);
@@ -101,7 +107,8 @@ public static class Playability
             return new Verdict(Fix.Video, reasons); // VP8 outside WebM has to be re-encoded to reach an MP4.
         if (!audioOk)
             return new Verdict(Fix.Audio, reasons);
-        if (!containerOk)
+        // Copying the streams into a new MP4 leaves the DRM header behind.
+        if (!containerOk || drmHeader)
             return new Verdict(Fix.Remux, reasons);
         return new Verdict(Fix.None, reasons);
     }

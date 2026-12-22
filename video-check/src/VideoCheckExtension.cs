@@ -222,6 +222,12 @@ public sealed class VideoCheckExtension : FullExtensionBase
         progress.Report(100, $"Queued {(convert ? "the conversion" : "a check")} of {ids.Count} video{(ids.Count == 1 ? "" : "s")}.");
     }
 
+    private static bool HasDrmHeader(FileRow row)
+    {
+        var path = FilesystemPaths.ToNativePath(row.Path);
+        return Mp4Boxes.IsMp4Path(path) && Mp4Boxes.HasPssh(path);
+    }
+
     private async Task FlushCreatedAsync()
     {
         try
@@ -243,7 +249,9 @@ public sealed class VideoCheckExtension : FullExtensionBase
             {
                 var rows = await LoadRowsAsync(services.GetRequiredService<DbContext>(), null, batch.Distinct().ToList(), CancellationToken.None);
                 var checks = await LoadChecksAsync(CancellationToken.None);
-                ids = rows.Where(r => !r.InZip && Library.Judge(r, checks, options).Fix != Fix.None).Select(r => r.VideoId).ToList();
+                // New files have no file check yet, so their MP4 headers are read here for a leftover DRM header.
+                ids = rows.Where(r => !r.InZip && Library.Judge(r, checks, options, HasDrmHeader(r)).Fix != Fix.None)
+                    .Select(r => r.VideoId).ToList();
             });
             if (ids.Count > 0)
             {
@@ -426,7 +434,8 @@ public sealed class VideoCheckExtension : FullExtensionBase
             var output = Planner.OutputPath(source, p => File.Exists(p) || File.Exists(p + PartialSuffix)
                 || known.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase));
             var partial = output + PartialSuffix;
-            var plan = Planner.Build(probe, Path.GetExtension(source), source, partial, options.Rules, options.Encode);
+            var drmHeader = Mp4Boxes.IsMp4Path(source) && Mp4Boxes.HasPssh(source);
+            var plan = Planner.Build(probe, Path.GetExtension(source), source, partial, options.Rules, options.Encode, drmHeader);
             if (plan is null)
             {
                 unit.Complete(JobUnitOutcome.Skipped, "Already plays in the browser.");
@@ -451,6 +460,9 @@ public sealed class VideoCheckExtension : FullExtensionBase
                     return;
                 }
 
+                // ffmpeg can carry a DRM header into the new file (newer versions copy it as stream side data).
+                // Every converted file is checked, because the header also turns up in files not flagged for it.
+                Mp4Boxes.Neutralize(partial);
                 unit.Report(0.87, "Checking the converted file...");
                 var converted = await tools.ProbeAsync(partial, ct);
                 if (Planner.Verify(probe, converted, plan) is { } problem)
