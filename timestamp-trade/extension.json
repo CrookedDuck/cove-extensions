@@ -1,8 +1,8 @@
 {
   "id": "io.github.crookedduck.timestamp-trade",
   "name": "Timestamp Trade",
-  "version": "0.1.0",
-  "description": "Gets markers for your videos from timestamp.trade and saves them as segments, and shares your own markers there when you ask. A port of the Stash plugin.",
+  "version": "0.2.0",
+  "description": "Gets markers for your videos from timestamp.trade and saves them as segments, with a page to pick them one by one, and shares your own markers there when you ask. A port of the Stash plugin.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/timestamp-trade",
   "kind": "extension",

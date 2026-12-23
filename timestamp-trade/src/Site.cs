@@ -15,7 +15,7 @@ public sealed record SiteGroup(string Id, string Title, string? Description, Dat
 public sealed record SiteImage(string Url, bool Cover);
 public sealed record SiteGallery(string? Title, string? Description, DateOnly? Date, IReadOnlyList<string> Urls, IReadOnlyList<string> Md5s,
     IReadOnlyList<NamedRef> Performers, IReadOnlyList<string> Tags, NamedRef? Studio);
-public sealed record SiteScene(string Id, IReadOnlyList<Marker> Markers, IReadOnlyList<string> Urls, IReadOnlyList<SiteGroup> Groups,
+public sealed record SiteScene(string Id, string? Title, IReadOnlyList<Marker> Markers, IReadOnlyList<string> Urls, IReadOnlyList<SiteGroup> Groups,
     IReadOnlyList<SiteGallery> Galleries, IReadOnlyList<SiteImage> Images);
 
 /// <summary>
@@ -30,6 +30,7 @@ public static class SiteJson
             return null;
         return new SiteScene(
             Text(data["scene_id"]) ?? sceneId,
+            Text(data["title"]),
             [.. Items(data["markers"]).Select(ReadMarker).OfType<Marker>()],
             Urls(data["urls"]),
             [.. Items(data["movies"]).Select(movie => ReadGroup(movie, Text(data["scene_id"]) ?? sceneId)).OfType<SiteGroup>()],
@@ -112,7 +113,7 @@ public sealed class Site(HttpMessageHandler? handler = null, TimeSpan? pause = n
     private readonly HttpClient _http = new(handler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All })
     {
         Timeout = TimeSpan.FromSeconds(60),
-        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue("Cove-TimestampTrade", "0.1") } },
+        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue("Cove-TimestampTrade", "0.2") } },
     };
     private readonly TimeSpan _pause = pause ?? TimeSpan.FromSeconds(1);
     private readonly string _address = (string.IsNullOrWhiteSpace(address) ? DefaultAddress : address).TrimEnd('/');
