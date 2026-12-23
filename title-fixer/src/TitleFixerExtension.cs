@@ -85,7 +85,7 @@ public sealed class TitleFixerExtension : FullExtensionBase
                 if (video is null)
                     return Results.NotFound(new { error = "The video is gone." });
                 var names = await FileNamesAsync(db, [video.Id], ct);
-                var flagged = body.Title is not null && TitleJudge.NeedsTitle(TitleJudge.Judge(body.Title, names.GetValueOrDefault(video.Id) ?? []), body.Title);
+                var flagged = body.Title is not null && TitleJudge.NeedsTitle(TitleJudge.Judge(body.Title, names.GetValueOrDefault(video.Id) ?? []));
                 await _keeping.WaitAsync(ct);
                 try
                 {
@@ -260,18 +260,18 @@ public sealed class FilenameTitleFilter(DbContext db, Func<CancellationToken, Ta
         var titles = await db.Set<Video>().AsNoTracking().Where(v => ids.Contains(v.Id)).Select(v => new { v.Id, v.Title }).ToListAsync(ct);
         var names = await TitleFixerExtension.FileNamesAsync(db, ids.ToList(), ct);
         var matching = titles
-            .Where(v => Matches(which, TitleJudge.Judge(v.Title, names.GetValueOrDefault(v.Id) ?? []), v.Title,
+            .Where(v => Matches(which, TitleJudge.Judge(v.Title, names.GetValueOrDefault(v.Id) ?? []),
                 kept.TryGetValue(v.Id, out var title) && title == (v.Title ?? "")) != negate)
             .Select(v => v.Id)
             .ToList();
         return new ExtensionEntityFilterResult(matching, "1");
     }
 
-    public static bool Matches(string which, TitleKind kind, string? title, bool kept) => which switch
+    public static bool Matches(string which, TitleKind kind, bool kept) => which switch
     {
         Any => kind != TitleKind.Own,
         Random => !kept && kind == TitleKind.Random,
         Untidy => !kept && kind == TitleKind.Untidy,
-        _ => !kept && TitleJudge.NeedsTitle(kind, title),
+        _ => !kept && TitleJudge.NeedsTitle(kind),
     };
 }

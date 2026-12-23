@@ -45,13 +45,14 @@ public class TitleTests
     [InlineData("Red Dress [dQw4w9WgXcQ]")]
     [InlineData("Red Dress (1)")]
     [InlineData("www.example.com - Red Dress")]
-    [InlineData("urlaub am strand")]
     [InlineData("Red%20Dress")]
     public void Untidy(string name) => Assert.Equal(TitleKind.Untidy, TitleJudge.Judge(name, [name + ".mp4"]));
 
     [Theory]
     [InlineData("Red Dress")]
     [InlineData("Decrypted Secrets")]
+    [InlineData("7mins long video that will drive u insane")]
+    [InlineData("urlaub am strand")]
     [InlineData("Susan Rose - A Day at the Beach")]
     [InlineData("Urlaub")]
     [InlineData("Grüße aus Köln")]
@@ -66,7 +67,7 @@ public class TitleTests
     public void ComparesWithEveryFile()
     {
         Assert.Equal(TitleKind.Own, TitleJudge.Judge("Red Dress", ["aB3kf9QzLm.mp4"]));
-        Assert.Equal(TitleKind.Untidy, TitleJudge.Judge("red dress", ["other.mp4", "Red_Dress.mkv"]));
+        Assert.Equal(TitleKind.Clean, TitleJudge.Judge("red dress", ["other.mp4", "Red_Dress.mkv"]));
         Assert.Equal(TitleKind.Random, TitleJudge.Judge("aB3kf9QzLm.mp4", ["aB3kf9QzLm.mp4"]));
         // No title: Cove shows the file name.
         Assert.Equal(TitleKind.Random, TitleJudge.Judge(null, ["aB3kf9QzLm.mp4"]));
@@ -77,12 +78,11 @@ public class TitleTests
     }
 
     [Fact]
-    public void OnlyAnUnsavedCleanNameNeedsATitle()
+    public void ReadableTitlesNeedNoFixing()
     {
-        Assert.True(TitleJudge.NeedsTitle(TitleKind.Clean, null));
-        Assert.False(TitleJudge.NeedsTitle(TitleKind.Clean, "Red Dress"));
-        Assert.True(TitleJudge.NeedsTitle(TitleKind.Untidy, "red_dress"));
-        Assert.False(TitleJudge.NeedsTitle(TitleKind.Own, "Beach"));
+        Assert.False(TitleJudge.NeedsTitle(TitleKind.Clean));
+        Assert.True(TitleJudge.NeedsTitle(TitleKind.Untidy));
+        Assert.False(TitleJudge.NeedsTitle(TitleKind.Own));
     }
 
     [Theory]

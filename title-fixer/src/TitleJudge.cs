@@ -90,9 +90,8 @@ public static partial class TitleJudge
     [GeneratedRegex(@"_|\d{6}|^[a-z]{6,}$")]
     private static partial Regex Generated();
 
-    /// <summary>True when the video needs someone to give it a title: it has none, or an unreadable or untidy one.</summary>
-    public static bool NeedsTitle(TitleKind kind, string? title) =>
-        kind is TitleKind.Random or TitleKind.Untidy || (kind == TitleKind.Clean && string.IsNullOrWhiteSpace(title));
+    /// <summary>True when what Cove shows as the title is unreadable or untidy. A file name that reads well is fine.</summary>
+    public static bool NeedsTitle(TitleKind kind) => kind is TitleKind.Random or TitleKind.Untidy;
 
     public static string StemOf(string fileName)
     {
@@ -140,7 +139,6 @@ public static partial class TitleJudge
             return TitleKind.Random;
         var untidy = noise > 0 || technical || Clutter().IsMatch(name) || Site().IsMatch(name)
             || (words > 1 && !name.Contains(' '))
-            || (words > 1 && !name.Any(char.IsUpper) && name.Any(char.IsLower))
             || (words == 1 && name.Length >= 12 && !name.Contains(' ') && Lookup(name) == false);
         return untidy ? TitleKind.Untidy : TitleKind.Clean;
     }
