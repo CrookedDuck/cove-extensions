@@ -24,6 +24,25 @@ test("the list's own title filter is replaced, other extensions' filters stay", 
   assert.equal(kindInList({}), null);
 });
 
+test("modifiers go out as Cove's requests spell them, nested ones too", () => {
+  const search = address({
+    tagsCriterion: { value: [1], modifier: "INCLUDES_ALL" },
+    durationCriterion: { value: 5, modifier: "GREATER_THAN" },
+    pathCriterion: { value: "IS_NULL", modifier: "NOT_MATCHES_REGEX" },
+    organizedCriterion: { value: false },
+    _filterExpression: { operator: "OR", children: [{ filter: { titleCriterion: { value: "", modifier: "IS_NULL" } } }] },
+  });
+  const query = queueQuery({ search, kind: "needs" });
+  assert.deepEqual(query.objectFilter, {
+    tagsCriterion: { value: [1], modifier: "includesAll" },
+    durationCriterion: { value: 5, modifier: "greaterThan" },
+    pathCriterion: { value: "IS_NULL", modifier: "notMatchesRegex" },
+    organizedCriterion: { value: false },
+    extensionCriteria: [ours("needs")],
+  });
+  assert.deepEqual(query.filterExpression, { operator: "OR", children: [{ filter: { titleCriterion: { value: "", modifier: "isNull" } } }] });
+});
+
 test("a visual search and a broken address don't end up in the query", () => {
   assert.equal(queueQuery({ search: address({}, { searchMode: "visual" }), filter: { q: "red" }, kind: "needs" }).findFilter.q, undefined);
   assert.deepEqual(queueQuery({ search: "?filters=%7Bbroken", kind: "needs" }).objectFilter, { extensionCriteria: [ours("needs")] });

@@ -1,7 +1,7 @@
 {
   "id": "io.github.crookedduck.title-fixer",
   "name": "Title Fixer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Finds videos whose title is only the file name, or random characters, with a filter on the Videos page, and lets you give them proper titles one after another from the keyboard.",
   "author": "CrookedDuck",
   "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/title-fixer",

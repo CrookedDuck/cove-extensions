@@ -382,12 +382,12 @@ Upload `tag-organizer/artifacts/TagOrganizer.zip` through **Install from ZIP**. 
 
 **Title Fixer** finds videos whose title is only the file name, often just random characters, and lets you type proper titles one after another.
 
-**Find them.** The Videos page gets the filter **Title from file name**. It combines with Cove's other filters and can be saved like them:
+**Find them.** The Videos page gets the filter **Title Fixer: Problem**. It combines with Cove's other filters and can be saved like them:
 
-- **Needs a title**: everything worth fixing. That is random and untidy names, and videos without a title, for which Cove shows the file name.
+- **Any problem**: everything worth fixing. That is random and untidy names, and videos without a title, for which Cove shows the file name.
 - **Random characters**: no readable words, such as `aB3kf9QzLm`, `9f86d081884c7d65`, `VID_20210503_142233` or a bare number. A title that is plainly random also counts when the file has been renamed since.
 - **Untidy file name**: has words, but also dots, underscores, resolutions, site names or ids, such as `Red.Dress.1080p.WEB.x264-GRP`.
-- **Any file name**: every title that equals the name of one of the video's files, also when it reads well (`Red Dress`).
+- **Same as file name**: every title that equals the name of one of the video's files, also when it reads well (`Red Dress`).
 
 Use **≠** for the opposite. The check knows English words and the letter patterns of European names, and leaves other scripts alone. Short random names that could be a word (`wovona`) can be missed, and a rare name can be taken for noise.
 

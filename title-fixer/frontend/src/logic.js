@@ -3,10 +3,10 @@ export const EXTENSION_ID = "io.github.crookedduck.title-fixer";
 export const FILTER_ID = "filename-title";
 
 export const KINDS = [
-  ["needs", "Needs a title"],
+  ["needs", "Any problem"],
   ["random", "Random characters"],
-  ["untidy", "Untidy file names"],
-  ["any", "Any file name"],
+  ["untidy", "Untidy file name"],
+  ["any", "Same as file name"],
 ];
 
 export const SOURCES = {
@@ -17,6 +17,18 @@ export const SOURCES = {
   people: "Performers",
 };
 
+/** Cove keeps modifiers as INCLUDES_ALL in the address and takes them as includesAll in requests. */
+export function toRequest(value) {
+  if (Array.isArray(value)) return value.map(toRequest);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+    key,
+    key === "modifier" && typeof entry === "string" && /^[A-Z_]+$/.test(entry)
+      ? entry.toLowerCase().replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())
+      : toRequest(entry),
+  ]));
+}
+
 /** The Videos page's own filters from its address, as the list request takes them. */
 export function readListFilters(search) {
   let filters = {};
@@ -24,7 +36,7 @@ export function readListFilters(search) {
     const parsed = JSON.parse(new URLSearchParams(search).get("filters") || "{}");
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) filters = parsed;
   } catch { /* no filters */ }
-  const { _filterExpression: filterExpression, includeCompilationGroups: _compilations, ...objectFilter } = filters;
+  const { _filterExpression: filterExpression, includeCompilationGroups: _compilations, ...objectFilter } = toRequest(filters);
   return { objectFilter, filterExpression };
 }
 

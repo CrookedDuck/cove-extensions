@@ -52,14 +52,14 @@ public sealed class TitleFixerExtension : FullExtensionBase
     }
 
     public override UIManifest GetUIManifest() => ManifestBuilder()
-        .AddExtensionListFilter("videos", "filename-title", "Title from file name", "enum", FilterId, order: 10,
+        .AddExtensionListFilter("videos", "filename-title", "Title Fixer: Problem", "enum", FilterId, order: 10,
             modifiers: ["EQUALS", "NOT_EQUALS"],
             options:
             [
-                new(FilenameTitleFilter.Needs, "Needs a title"),
+                new(FilenameTitleFilter.Needs, "Any problem"),
                 new(FilenameTitleFilter.Random, "Random characters"),
                 new(FilenameTitleFilter.Untidy, "Untidy file name"),
-                new(FilenameTitleFilter.Any, "Any file name"),
+                new(FilenameTitleFilter.Any, "Same as file name"),
             ])
         .AddSlot("videos-list-toolbar-end", "FixTitlesButton")
         .AddAction("fix-selected-titles", "Fix titles", "bulk", Videos, "type", null, "fixTitles", 40, Permissions.VideosWrite)
@@ -238,7 +238,7 @@ public sealed class TitleFixerExtension : FullExtensionBase
     }
 }
 
-/// <summary>Runs the "Title from file name" filter for the Videos page.</summary>
+/// <summary>Runs the "Title Fixer: Problem" filter for the Videos page.</summary>
 public sealed class FilenameTitleFilter(DbContext db, Func<CancellationToken, Task<Dictionary<int, string>>> loadKept) : IExtensionEntityFilterProvider
 {
     public const string Needs = "needs";
