@@ -6,7 +6,7 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 
 | Extension | Settings group |
 | --- | --- |
-| Path Parser, Tag Organizer, Tag Thumbnails, Music Finder, AI Server Setup | Data Sources & Data |
+| Path Parser, Tag Organizer, Tag Thumbnails, Music Finder, Timestamp Trade, AI Server Setup | Data Sources & Data |
 | Image Duplicates | Operations, beneath Duplicates |
 | Segment Cleanup, Video Check | Operations, beneath Maintenance |
 | Gallery Organizer | Library |
@@ -106,6 +106,34 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `music-finder/artifacts/MusicFinder.zip` through **Install from ZIP**. Tests: `dotnet test music-finder/tests` (the ffmpeg tests run when ffmpeg is installed) and `npm test --prefix music-finder/frontend`. Set `MUSIC_FINDER_SHAZAM_URL` for Cove to use a stand-in for Shazam while testing.
+
+## Timestamp Trade
+
+**Timestamp Trade** gets markers for your videos from [timestamp.trade](https://timestamp.trade) and saves them as segments. It is a port of the [Stash plugin](https://github.com/stashapp/CommunityScripts/tree/main/plugins/timestampTrade). A video is looked up by its StashDB (or other metadata server) ID, or by a timestamp.trade URL it already has.
+
+- **One or several videos**: pick **Get markers** in the **Operations** menu (⋮) on a video's page, or for selected videos.
+- **The library**: **Get markers for videos without any** or **Look up every video** in the settings, or the task **Get markers from timestamp.trade**, which can run on a schedule.
+- **Automatically**: shortly after a video gets a new ID, for example from Identify. New galleries are looked up as well. Both can be turned off.
+
+Under **Settings → Data Sources & Data → Timestamp Trade** (`/settings/timestamp-trade`) you choose what happens to videos that already have markers (leave them, add the missing ones, or replace them), which words to leave out, and whether to save the site's URLs, groups (movies) and gallery links too. As in the plugin, two markers with the same tag less than 15 seconds apart count as one, and markers at 0:00 are skipped. Replacing deletes markers you made yourself too, but never after an automatic lookup, and detected segments are never touched.
+
+**Fill in galleries** finds galleries without a URL by the MD5 of their zip file (generate MD5s in Cove first) and sets their title, date, details, studio, performers, tags and URLs.
+
+**Share** sends your own markers to the site, where everyone can see them, with the video's title, details, date, URLs, studio, performers, tags, groups that have a URL, galleries, and the files' names, sizes and fingerprints. Nothing is sent without pressing **Share…** or picking **Share markers** for selected videos, and confirming. Markers that came from the site are not sent back, and what hasn't changed is not sent twice.
+
+The plugin's tags work the same: `[Timestamp: Skip Sync]` and `[Timestamp: Skip Submit]` leave a video or gallery out, `[Timestamp: Tag Gallery]` looks up a gallery that has a URL, and `[Timestamp: Auto Gallery]` on a video saves the site's pictures of it as a gallery in the download folder.
+
+Not ported: matching and sending funscripts, because Cove has no funscript support, and filling in new groups with a scraper; scrape the group in Cove instead.
+
+### Build on Linux
+
+Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root, run:
+
+```sh
+./timestamp-trade/package.sh
+```
+
+Upload `timestamp-trade/artifacts/TimestampTrade.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Cove's server needs to reach `timestamp.trade`. Tests: `dotnet test timestamp-trade/tests` and `npm test --prefix timestamp-trade/frontend`. Set `TIMESTAMP_TRADE_URL` for Cove to use a stand-in for the site while testing.
 
 ## Segment Count
 
