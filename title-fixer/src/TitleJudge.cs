@@ -79,11 +79,16 @@ public static partial class TitleJudge
         var fromFile = files.Any(f => Compact(StemOf(f)) == key || Compact(f) == key);
         if (fromFile)
             return Read(StripExtension(title, files));
-        // The file may have been renamed since; only a title that is plainly noise counts then.
-        return Chunk().Matches(title).Any(m => m.Length >= 8 && IsNoise(m.Value)) && Read(title) == TitleKind.Random
-            ? TitleKind.Random
-            : TitleKind.Own;
+        // The file may have been renamed since, so its name proves nothing; only a title nobody would type counts then.
+        return LooksGenerated(title) && Read(title) == TitleKind.Random ? TitleKind.Random : TitleKind.Own;
     }
+
+    // Titles such as "1917" and names such as "Krzysztof" have no readable words either, but people do type them.
+    private static bool LooksGenerated(string title) =>
+        Generated().IsMatch(title.Trim()) || Chunk().Matches(title).Any(m => m.Length >= 8 && IsNoise(m.Value));
+
+    [GeneratedRegex(@"_|\d{6}|^[a-z]{6,}$")]
+    private static partial Regex Generated();
 
     /// <summary>True when the video needs someone to give it a title: it has none, or an unreadable or untidy one.</summary>
     public static bool NeedsTitle(TitleKind kind, string? title) =>

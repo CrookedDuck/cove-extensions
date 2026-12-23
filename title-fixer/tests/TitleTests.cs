@@ -7,6 +7,17 @@ namespace TitleFixer.Tests;
 public class TitleTests
 {
     [Theory]
+    [InlineData("decrypt_2026-09-15-01_793765_decrypted_output", TitleKind.Random)]
+    [InlineData("adafxaqc", TitleKind.Random)]
+    [InlineData("10595623156850_source", TitleKind.Random)]
+    [InlineData("1917", TitleKind.Own)]
+    [InlineData("2023-05-01", TitleKind.Own)]
+    [InlineData("Krzysztof", TitleKind.Own)]
+    [InlineData("sunset", TitleKind.Own)]
+    [InlineData("Final Output", TitleKind.Own)]
+    public void TitleOfRenamedFile(string title, TitleKind kind) => Assert.Equal(kind, TitleJudge.Judge(title, ["Another Name 3.mp4"]));
+
+    [Theory]
     [InlineData("aB3kf9QzLm")]
     [InlineData("xkqzvbnmtrw")]
     [InlineData("qwrtzpsdf")]
