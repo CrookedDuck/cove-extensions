@@ -40,7 +40,9 @@ public sealed class TimestampTradeExtension : FullExtensionBase
     // For tests: a stand-in for timestamp.trade.
     private const string AddressVariable = "TIMESTAMP_TRADE_URL";
     private const int GiveUpAfter = 3;
+    private const int PageSize = 24;
     private static readonly TimeSpan AutoDelay = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PreviewLife = TimeSpan.FromMinutes(30);
     private static readonly string[] Videos = ["video"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -58,6 +60,9 @@ public sealed class TimestampTradeExtension : FullExtensionBase
     private readonly ConcurrentDictionary<int, string> _lookedUp = new();
     private int _flushScheduled;
 
+    // What a preview showed, so that saving from it doesn't ask the site again.
+    private readonly ConcurrentDictionary<int, (SiteScene Scene, DateTime Until)> _previewed = new();
+
     private string RouteBase => "/api/extensions/" + Id;
 
     public override Task InitializeAsync(IServiceProvider services, CancellationToken ct = default)
@@ -74,8 +79,14 @@ public sealed class TimestampTradeExtension : FullExtensionBase
             requiredPermission: Permissions.SegmentsWrite)
         .AddAction("get-markers-selected", "Get markers", "bulk", Videos, icon: "bookmark", apiEndpoint: null, handlerName: "getMarkers", order: 62,
             requiredPermission: Permissions.SegmentsWrite)
-        .AddAction("submit-markers-selected", "Share markers", "bulk", Videos, icon: "upload", apiEndpoint: null, handlerName: "shareMarkers", order: 63,
+        .AddAction("pick-markers", "Pick markers…", "toolbar", Videos, icon: "bookmark", apiEndpoint: null, handlerName: "pickMarkers", order: 63,
             requiredPermission: Permissions.SegmentsWrite)
+        .AddAction("pick-markers-selected", "Pick markers…", "bulk", Videos, icon: "bookmark", apiEndpoint: null, handlerName: "pickMarkers", order: 63,
+            requiredPermission: Permissions.SegmentsWrite)
+        .AddAction("submit-markers-selected", "Share markers", "bulk", Videos, icon: "upload", apiEndpoint: null, handlerName: "shareMarkers", order: 64,
+            requiredPermission: Permissions.SegmentsWrite)
+        .AddPage(new UIPageDefinition("timestamp-trade", "Timestamp Trade", Icon: "bookmark", NavOrder: 120,
+            RequiredPermission: Permissions.SegmentsWrite, ComponentName: "TimestampTradeBrowser"))
         .AddSettingsTab(SettingsTab, "Timestamp Trade", icon: "bookmark", parentTabKey: "data-sources",
             description: "Get markers for videos from timestamp.trade, and share your own.",
             searchKeywords: ["markers", "segments", "timestamps", "stash", "stashdb", "timestamp.trade", "submit"])
@@ -137,6 +148,79 @@ public sealed class TimestampTradeExtension : FullExtensionBase
             }, Json))
             .RequireCovePermission(Permissions.VideosRead).WithName("TimestampTradeCounts");
 
+        endpoints.MapGet(RouteBase + "/browse", async (string? show, string? q, int? page, string? ids, DbContext db, CancellationToken ct) =>
+            {
+                var videos = Lookups(db, all: show is "with" or "all");
+                if (show == "with")
+                    videos = videos.Where(v => VideoSync.MarkersOf(db).Any(s => s.HostId == v.Id));
+                if (ids is not null)
+                {
+                    var picked = ids.Split(',').Select(text => int.TryParse(text, CultureInfo.InvariantCulture, out var id) ? id : 0).ToList();
+                    videos = videos.Where(v => picked.Contains(v.Id));
+                }
+                foreach (var word in (q ?? "").ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(8))
+                    videos = videos.Where(v => v.Title!.ToLower().Contains(word) || v.Files.Any(f => f.Basename.ToLower().Contains(word))
+                        || v.Studio!.Name.ToLower().Contains(word) || v.VideoPerformers.Any(p => p.Performer!.Name.ToLower().Contains(word))
+                        || v.VideoTags.Any(t => t.Tag!.Name.ToLower().Contains(word)));
+                var total = await videos.CountAsync(ct);
+                var pages = Math.Max(1, (total + PageSize - 1) / PageSize);
+                var at = Math.Clamp(page ?? 1, 1, pages);
+                var items = await videos.OrderByDescending(v => v.Id).Skip((at - 1) * PageSize).Take(PageSize).Select(v => new
+                {
+                    v.Id,
+                    v.Title,
+                    FileName = v.PrimaryFile != null ? v.PrimaryFile.Basename : null,
+                    Duration = v.PrimaryFile != null ? v.PrimaryFile.Duration : 0,
+                    Studio = v.Studio != null ? v.Studio.Name : null,
+                    v.Date,
+                    Performers = v.VideoPerformers.Select(p => p.Performer!.Name).ToList(),
+                    Markers = VideoSync.MarkersOf(db).Count(s => s.HostId == v.Id),
+                }).AsSplitQuery().ToListAsync(ct);
+                return Results.Json(new { total, page = at, pages, items }, Json);
+            })
+            .RequireCovePermission(Permissions.VideosRead).RequireCovePermission(Permissions.SegmentsRead).WithName("TimestampTradeBrowse");
+
+        endpoints.MapPost(RouteBase + "/videos/{id:int}/preview", async (int id, bool? cached, IServiceProvider services, CancellationToken ct) =>
+            {
+                try
+                {
+                    var (scene, preview) = await new VideoSync(services, _site, await LoadOptionsAsync(ct)).PreviewAsync(id, cached == true ? Previewed(id) : null, ct);
+                    foreach (var (old, entry) in _previewed)
+                        if (entry.Until < DateTime.UtcNow)
+                            _previewed.TryRemove(old, out _);
+                    if (scene is not null)
+                        _previewed[id] = (scene, DateTime.UtcNow + PreviewLife);
+                    return Results.Json(preview, Json);
+                }
+                catch (SiteUnavailableException ex)
+                {
+                    return Results.Json(new { error = ex.Message }, Json, statusCode: StatusCodes.Status502BadGateway);
+                }
+            })
+            .RequireCovePermission(Permissions.VideosRead).RequireCovePermission(Permissions.SegmentsWrite).WithName("TimestampTradePreview");
+
+        endpoints.MapPost(RouteBase + "/videos/{id:int}/save", async (int id, Choice body, HttpContext http, IServiceProvider services, CancellationToken ct) =>
+            {
+                var options = await LoadOptionsAsync(ct);
+                var known = Previewed(id);
+                try
+                {
+                    var result = await new VideoSync(services, _site, options).SaveAsync(id, known, body, ct);
+                    // Pictures take a while, so they go to a job. The query makes sure this person can see the video.
+                    var jobId = body.Pictures && await PickedAsync(services.GetRequiredService<DbContext>(), [id], ct) is { Count: > 0 }
+                        ? Enqueue(Caller(http), "timestamp-trade-pictures", "Getting pictures from timestamp.trade", [id], VideoLabelsAsync,
+                            (jobServices, videoId, token) => new VideoSync(jobServices, _site, options).SavePicturesAsync(videoId, known, token), "updated", "without news")
+                        : null;
+                    return Results.Json(new { result.Changed, result.Message, jobId }, Json);
+                }
+                catch (SiteUnavailableException ex)
+                {
+                    return Results.Json(new { error = ex.Message }, Json, statusCode: StatusCodes.Status502BadGateway);
+                }
+            })
+            .RequireCovePermission(Permissions.VideosWrite).RequireCovePermission(Permissions.SegmentsWrite).RequireCovePermission(Permissions.JobsRun)
+            .WithName("TimestampTradeSave");
+
         endpoints.MapPost(RouteBase + "/sync", async (SyncRequest body, HttpContext http, DbContext db, CancellationToken ct) =>
             {
                 var ids = await PickedAsync(db, body.VideoIds, ct);
@@ -169,12 +253,15 @@ public sealed class TimestampTradeExtension : FullExtensionBase
                 }
                 else
                     return Results.BadRequest(new { error = "There is nothing of that kind to send." });
-                var jobId = ids.Count == 0 ? null : StartSubmit(Caller(http), what == "galleries", ids, body.Again);
+                var options = (await LoadOptionsAsync(ct)).For(what);
+                var jobId = ids.Count == 0 ? null : StartSubmit(Caller(http), what == "galleries", ids, body.Again, options);
                 return Results.Json(new { jobId, count = ids.Count }, Json);
             })
             .RequireCovePermission(Permissions.VideosWrite).RequireCovePermission(Permissions.SegmentsWrite).RequireCovePermission(Permissions.JobsRun)
             .WithName("TimestampTradeSubmit");
     }
+
+    private SiteScene? Previewed(int id) => _previewed.TryGetValue(id, out var entry) && entry.Until > DateTime.UtcNow ? entry.Scene : null;
 
     private static CovePrincipal? Caller(HttpContext http) => http.RequestServices.GetService<ICurrentPrincipalAccessor>()?.Current;
 
@@ -239,11 +326,11 @@ public sealed class TimestampTradeExtension : FullExtensionBase
 
     // ── Sharing ─────────────────────────────────────────────────────────
 
-    private string StartSubmit(CovePrincipal? principal, bool galleries, List<int> ids, bool again)
+    private string StartSubmit(CovePrincipal? principal, bool galleries, List<int> ids, bool again, Options options)
         => Enqueue(principal, "timestamp-trade-submit", $"Sending {(galleries ? Galleries(ids.Count) : VideoSync.Count(ids.Count, "video"))} to timestamp.trade", ids,
             galleries ? GalleryLabelsAsync : VideoLabelsAsync, async (services, id, ct) =>
             {
-                var submission = new Submission(services.GetRequiredService<DbContext>());
+                var submission = new Submission(services.GetRequiredService<DbContext>(), options);
                 var body = galleries ? await submission.GalleryAsync(id, ct) : await submission.VideoAsync(id, ct);
                 if (body is null)
                     return new SyncResult(false, "It is gone.");

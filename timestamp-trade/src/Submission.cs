@@ -9,7 +9,7 @@ namespace TimestampTrade;
 /// What is sent to timestamp.trade, in the shape the Stash plugin sends. Only markers a person made are sent, never the
 /// ones that came from the site or that another extension detected. Files go by name, size and fingerprints, without their folder.
 /// </summary>
-public sealed class Submission(DbContext db)
+public sealed class Submission(DbContext db, Options options)
 {
     public const string TitlePrefix = "[TsTrade]";
 
@@ -57,14 +57,14 @@ public sealed class Submission(DbContext db)
             ["seconds"] = m.StartSec,
             ["primary_tag"] = new JsonObject { ["name"] = m.Tag },
         });
-        body["files"] = List(video.Files.OrderBy(f => f.Id), f =>
+        body["files"] = List(video.Files.OrderBy(f => f.Id).Where(_ => options.ShareFiles), f =>
         {
             var file = FileOf(f);
             file["duration"] = f.Duration;
             return file;
         });
-        body["galleries"] = List(galleries, Describe);
-        body["groups"] = List(items, i => new JsonObject
+        body["galleries"] = List(galleries.Where(_ => options.ShareGalleries), Describe);
+        body["groups"] = List(items.Where(_ => options.ShareGroups), i => new JsonObject
         {
             ["scene_index"] = i.OrderIndex,
             ["group"] = new JsonObject
@@ -108,28 +108,28 @@ public sealed class Submission(DbContext db)
         .Include(g => g.Urls).Include(g => g.Studio!.RemoteIds).Include(g => g.Files).ThenInclude(f => f.Fingerprints)
         .Include(g => g.GalleryTags).ThenInclude(t => t.Tag).Include(g => g.GalleryPerformers).ThenInclude(p => p.Performer!.RemoteIds).AsSplitQuery();
 
-    private static JsonObject Describe(Video video) => new()
+    private JsonObject Describe(Video video) => new()
     {
         ["title"] = video.Title ?? "",
-        ["details"] = video.Details ?? "",
+        ["details"] = options.ShareDetails ? video.Details ?? "" : "",
         ["urls"] = List(video.Urls.OrderBy(u => u.Id), u => JsonValue.Create(u.Url)),
         ["date"] = Date(video.Date),
-        ["performers"] = List(video.VideoPerformers.Select(p => p.Performer!).OrderBy(p => p.Id), PerformerOf),
+        ["performers"] = List(video.VideoPerformers.Select(p => p.Performer!).OrderBy(p => p.Id).Where(_ => options.SharePerformers), PerformerOf),
         ["tags"] = Tags(video.VideoTags.Select(t => t.Tag!.Name)),
         ["studio"] = StudioOf(video.Studio),
         ["stash_ids"] = List(video.RemoteIds.OrderBy(r => r.Id), r => RemoteId(r.Endpoint, r.RemoteId)),
     };
 
-    private static JsonObject Describe(Gallery gallery) => new()
+    private JsonObject Describe(Gallery gallery) => new()
     {
         ["title"] = gallery.Title ?? "",
         ["urls"] = List(gallery.Urls.OrderBy(u => u.Id), u => JsonValue.Create(u.Url)),
         ["date"] = Date(gallery.Date),
-        ["details"] = gallery.Details ?? "",
+        ["details"] = options.ShareDetails ? gallery.Details ?? "" : "",
         ["tags"] = Tags(gallery.GalleryTags.Select(t => t.Tag!.Name)),
         ["studio"] = StudioOf(gallery.Studio),
-        ["performers"] = List(gallery.GalleryPerformers.Select(p => p.Performer!).OrderBy(p => p.Id), PerformerOf),
-        ["files"] = List(gallery.Files.OrderBy(f => f.Id), FileOf),
+        ["performers"] = List(gallery.GalleryPerformers.Select(p => p.Performer!).OrderBy(p => p.Id).Where(_ => options.SharePerformers), PerformerOf),
+        ["files"] = List(gallery.Files.OrderBy(f => f.Id).Where(_ => options.ShareFiles), FileOf),
     };
 
     private static JsonObject FileOf(BaseFileEntity file) => new()
@@ -154,8 +154,8 @@ public sealed class Submission(DbContext db)
 
     private static JsonObject RemoteId(string endpoint, string id) => new() { ["endpoint"] = endpoint, ["stash_id"] = id };
 
-    private static JsonArray Tags(IEnumerable<string> names)
-        => List(names.Where(name => !ControlTags.IsControl(name)).Order(StringComparer.OrdinalIgnoreCase), name => new JsonObject { ["name"] = name });
+    private JsonArray Tags(IEnumerable<string> names)
+        => List(names.Where(name => options.ShareTags && !ControlTags.IsControl(name)).Order(StringComparer.OrdinalIgnoreCase), name => new JsonObject { ["name"] = name });
 
     private static string? Date(DateOnly? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 

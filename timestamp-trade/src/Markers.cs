@@ -8,6 +8,20 @@ public sealed record Marker(double Start, double? End, string Tag, string Title)
 /// <summary>A marker already on the video.</summary>
 public sealed record ExistingMarker(int TagId, double Start);
 
+/// <summary>What the rules say about one of the site's markers.</summary>
+public enum Verdict
+{
+    Good,
+    /// <summary>Has an excluded word, or none of the wanted ones.</summary>
+    Excluded,
+    /// <summary>The same tag less than 15 seconds after another one.</summary>
+    Repeat,
+    /// <summary>At the very start, which is the site's placeholder for "no time", or without a name.</summary>
+    NoTime,
+    /// <summary>Past the end of the video.</summary>
+    Late,
+}
+
 /// <summary>Decides which of the site's markers to add. The rules are those of the Stash plugin.</summary>
 public static partial class Markers
 {
@@ -25,32 +39,32 @@ public static partial class Markers
     /// A word also covers its endings of up to three letters ("kiss" leaves out "kissing"), but only from four letters
     /// on; a shorter word has to match exactly. Several words together are looked for as they stand.
     /// </summary>
-    public static bool Excluded(string tag, IReadOnlyList<string> words)
+    public static bool HasWord(string tag, IReadOnlyList<string> words)
     {
         var parts = Punctuation().Replace(tag.ToLowerInvariant(), "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return words.Any(word => word.Contains(' ') ? tag.Contains(word, StringComparison.OrdinalIgnoreCase) : parts.Any(part => part == word
             || (word.Length >= 4 && part.StartsWith(word, StringComparison.Ordinal) && part.Length - word.Length <= 3)));
     }
 
-    /// <summary>
-    /// The markers worth adding, in order. Leaves out markers without a name, at the very start (the site's placeholder
-    /// for "no time"), past the end of the video, excluded by a word, or repeating the same tag within 15 seconds.
-    /// </summary>
+    /// <summary>All the markers in order, each with what the rules say about it.</summary>
+    /// <param name="onlyWords">When there are any, a marker needs one of them.</param>
     /// <param name="duration">The video's length in seconds, or 0 when it is not known.</param>
-    public static List<Marker> Pick(IEnumerable<Marker> markers, IReadOnlyList<string> excludedWords, double duration)
+    public static List<(Marker Marker, Verdict Verdict)> Judge(IEnumerable<Marker> markers, IReadOnlyList<string> excludedWords,
+        IReadOnlyList<string> onlyWords, double duration)
     {
-        var picked = new List<Marker>();
-        foreach (var marker in markers.OrderBy(m => m.Start))
+        var judged = new List<(Marker Marker, Verdict Verdict)>();
+        foreach (var marker in markers.Where(m => double.IsFinite(m.Start)).OrderBy(m => m.Start))
         {
-            if (string.IsNullOrWhiteSpace(marker.Tag) || !double.IsFinite(marker.Start) || marker.Start <= 0
-                || (duration > 0 && marker.Start >= duration) || Excluded(marker.Tag, excludedWords))
-                continue;
-            if (picked.Any(p => marker.Start - p.Start < SameWithinSeconds && string.Equals(p.Tag, marker.Tag, StringComparison.OrdinalIgnoreCase)))
-                continue;
             var end = marker.End is { } e && double.IsFinite(e) && e > marker.Start ? duration > 0 ? Math.Min(e, duration) : e : (double?)null;
-            picked.Add(marker with { End = end });
+            var verdict = string.IsNullOrWhiteSpace(marker.Tag) || marker.Start <= 0 ? Verdict.NoTime
+                : duration > 0 && marker.Start >= duration ? Verdict.Late
+                : HasWord(marker.Tag, excludedWords) || (onlyWords.Count > 0 && !HasWord(marker.Tag, onlyWords)) ? Verdict.Excluded
+                : judged.Any(j => j.Verdict == Verdict.Good && marker.Start - j.Marker.Start < SameWithinSeconds
+                    && string.Equals(j.Marker.Tag, marker.Tag, StringComparison.OrdinalIgnoreCase)) ? Verdict.Repeat
+                : Verdict.Good;
+            judged.Add((marker with { End = end }, verdict));
         }
-        return picked;
+        return judged;
     }
 
     public static bool IsNew(int tagId, double start, IEnumerable<ExistingMarker> existing)

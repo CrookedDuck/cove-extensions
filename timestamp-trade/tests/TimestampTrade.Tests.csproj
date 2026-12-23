@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- These files have no Cove dependency, so the tests compile them directly. -->
+    <Compile Include="../src/Options.cs" Link="Options.cs" />
     <Compile Include="../src/Markers.cs" Link="Markers.cs" />
     <Compile Include="../src/Site.cs" Link="Site.cs" />
   </ItemGroup>

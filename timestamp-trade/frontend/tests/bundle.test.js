@@ -17,7 +17,7 @@ test("the bundle registers its components with Cove's component loader", async (
         build.onLoad({ filter: /.*/, namespace: "test-cove" }, args => ({
           contents: args.path.endsWith("/react")
             ? "export default {}"
-            : "export function extensionFetch() {} ",
+            : "export function extensionFetch() {} export function navigateToUrl() {}",
         }));
       },
     }],
@@ -26,5 +26,6 @@ test("the bundle registers its components with Cove's component loader", async (
   const namespace = await import(url);
   const { components, actionHandlers } = namespace.default;
   assert.equal(typeof components.TimestampTradeSettings, "function");
-  for (const name of ["getMarkers", "shareMarkers"]) assert.equal(typeof actionHandlers[name], "function");
+  assert.equal(typeof components.TimestampTradeBrowser, "function");
+  for (const name of ["getMarkers", "pickMarkers", "shareMarkers"]) assert.equal(typeof actionHandlers[name], "function");
 });
