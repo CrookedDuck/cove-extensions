@@ -14,7 +14,14 @@ public class TitleTests
     [InlineData("2023-05-01", TitleKind.Own)]
     [InlineData("Krzysztof", TitleKind.Own)]
     [InlineData("sunset", TitleKind.Own)]
-    [InlineData("Final Output", TitleKind.Own)]
+    [InlineData("IMG 4821", TitleKind.Random)]
+    [InlineData("aB3kf", TitleKind.Random)]
+    [InlineData("Final Output", TitleKind.Random)]
+    [InlineData("red_dress_1080p", TitleKind.Untidy)]
+    [InlineData("Red.Dress.1080p.WEB.x264-GRP", TitleKind.Untidy)]
+    [InlineData("S.W.A.T.", TitleKind.Own)]
+    [InlineData("Red Dress 4K", TitleKind.Own)]
+    [InlineData("McDonald on an iPhone [HD]", TitleKind.Own)]
     public void TitleOfRenamedFile(string title, TitleKind kind) => Assert.Equal(kind, TitleJudge.Judge(title, ["Another Name 3.mp4"]));
 
     [Theory]

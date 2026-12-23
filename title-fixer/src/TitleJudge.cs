@@ -79,16 +79,27 @@ public static partial class TitleJudge
         var fromFile = files.Any(f => Compact(StemOf(f)) == key || Compact(f) == key);
         if (fromFile)
             return Read(StripExtension(title, files));
-        // The file may have been renamed since, so its name proves nothing; only a title nobody would type counts then.
-        return LooksGenerated(title) && Read(title) == TitleKind.Random ? TitleKind.Random : TitleKind.Own;
+        // The title has to look bad by itself then, whatever the file is called now.
+        return Read(title) switch
+        {
+            TitleKind.Random when LooksGenerated(title) => TitleKind.Random,
+            TitleKind.Untidy when !title.Trim().Contains(' ') && FileStyle().IsMatch(title) => TitleKind.Untidy,
+            _ => TitleKind.Own,
+        };
     }
 
-    // Titles such as "1917" and names such as "Krzysztof" have no readable words either, but people do type them.
-    private static bool LooksGenerated(string title) =>
-        Generated().IsMatch(title.Trim()) || Chunk().Matches(title).Any(m => m.Length >= 8 && IsNoise(m.Value));
+    // Titles such as "1917", "S.W.A.T." and "Krzysztof" have no readable words either, but people do type them.
+    private static bool LooksGenerated(string title)
+    {
+        var chunks = Chunk().Matches(title).Select(m => m.Value).ToList();
+        return Generated().IsMatch(title.Trim()) || chunks.Any(c => IsNoise(c) || IsEmpty(c));
+    }
 
-    [GeneratedRegex(@"_|\d{6}|^[a-z]{6,}$")]
+    [GeneratedRegex(@"_|\d{5}|^[a-z]{5,}$")]
     private static partial Regex Generated();
+
+    [GeneratedRegex(@"_|%[0-9A-Fa-f]{2}|\S\.\S+\.\S")]
+    private static partial Regex FileStyle();
 
     /// <summary>True when what Cove shows as the title is unreadable or untidy. A file name that reads well is fine.</summary>
     public static bool NeedsTitle(TitleKind kind) => kind is TitleKind.Random or TitleKind.Untidy;

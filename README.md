@@ -385,8 +385,8 @@ Upload `tag-organizer/artifacts/TagOrganizer.zip` through **Install from ZIP**. 
 **Find them.** The Videos page gets the filter **Title Fixer: Problem**. It combines with Cove's other filters and can be saved like them:
 
 - **Any problem**: random characters and untidy file names together. For a video without a title, the file name that Cove shows in its place is checked.
-- **Random characters**: no readable words, such as `aB3kf9QzLm`, `9f86d081884c7d65`, `VID_20210503_142233`, `decrypt_2026-09-15-01_793765_decrypted_output` or a bare number. Words that cameras and tools add (`output`, `converted`, `decrypted`…) don't count as readable. Such a title also counts when the file has been renamed since, unless someone could have typed it (`1917`, `Krzysztof`).
-- **Untidy file name**: has words, but also dots, underscores, resolutions, site names or ids, such as `Red.Dress.1080p.WEB.x264-GRP`.
+- **Random characters**: no readable words, such as `aB3kf9QzLm`, `9f86d081884c7d65`, `VID_20210503_142233`, `decrypt_2026-09-15-01_793765_decrypted_output` or a bare number. Words that cameras and tools add (`output`, `converted`, `decrypted`…) don't count as readable. The title counts whatever the file is called, unless someone could have typed it (`1917`, `Krzysztof`).
+- **Untidy file name**: has words, but also dots, underscores, resolutions, site names or ids, such as `Red.Dress.1080p.WEB.x264-GRP`. If the file has another name by now, only underscores or dots in place of spaces count.
 - **Same as file name**: every title that equals the name of one of the video's files, also when it reads well (`Red Dress`), and videos without a title.
 
 Use **≠** for the opposite. The check knows English words and the letter patterns of European names, and leaves other scripts alone. Short random names that could be a word (`wovona`) can be missed, and a rare name can be taken for noise.
