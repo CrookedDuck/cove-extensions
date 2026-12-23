@@ -44,6 +44,7 @@ public static partial class TitleJudge
         "img", "vid", "video", "videos", "dsc", "dscn", "dscf", "mov", "movie", "gopr", "gx", "gh", "pxl", "mvi", "mvimg", "clip", "scene",
         "file", "download", "untitled", "unnamed", "output", "videoplayback", "rpreplay", "final", "screen", "recording", "record", "whatsapp",
         "snapchat", "telegram", "trim", "copy", "sequence", "render", "export", "part", "new", "tmp", "temp", "source", "original", "full",
+        "decrypt", "decrypted", "encrypted", "encode", "encoded", "decoded", "convert", "converted", "transcoded", "compressed", "processed", "remuxed", "merged",
     };
 
     [GeneratedRegex(@"^(?:\d{3,4}[pi]|[248]k|uhd|fhd|qhd|hd|sd|hdr\d*|sdr|x26[45]|h26[45]|hevc|avc|av1|vp9|xvid|divx|aac\d*|ac3|dts|mp3|opus|flac|10bit|8bit|\d{2,3}fps|web|webdl|webrip|hdrip|bdrip|brrip|dvdrip|bluray|remux|hdtv|xxx|mp4|mkv|avi|wmv|m4v|webm|flv|mov|\d{3,4}x\d{3,4}|\d{3,5}kbps)$")]
@@ -60,6 +61,9 @@ public static partial class TitleJudge
 
     [GeneratedRegex(@"%[0-9A-Fa-f]{2}|\(\d{1,3}\)\s*$|[_\[\]{}]|\S\.\S+\.\S|\p{Ll}\p{Lu}\p{Ll}", RegexOptions.CultureInvariant)]
     private static partial Regex Clutter();
+
+    /// <summary>True for a word a camera or a tool put in the name.</summary>
+    public static bool IsEmpty(string word) => Empty.Contains(word.ToLowerInvariant());
 
     public static bool IsTechnical(string chunk) => Technical().IsMatch(chunk.ToLowerInvariant());
 
@@ -148,7 +152,7 @@ public static partial class TitleJudge
             part = new Part(0, chunk.Length, 0, false);
         else
         {
-            var words = LetterRun().Matches(chunk).Select(m => m.Value).Where(w => !Empty.Contains(w.ToLowerInvariant()) && IsWord(w)).ToList();
+            var words = LetterRun().Matches(chunk).Select(m => m.Value).Where(w => !IsEmpty(w) && IsWord(w)).ToList();
             part = new Part(words.Sum(w => w.Length), 0, words.Count, false);
         }
         Remember(Parts, chunk, part, ref _parts);

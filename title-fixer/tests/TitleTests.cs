@@ -22,6 +22,8 @@ public class TitleTests
     [InlineData("videoplayback (3)")]
     [InlineData("ph5f3a9c1d2e4b7_1080p")]
     [InlineData("zxcvbn hjkl")]
+    [InlineData("decrypt_2026-09-15-01_793765_decrypted_output")]
+    [InlineData("converted_2026-09-15")]
     public void Random(string name) => Assert.Equal(TitleKind.Random, TitleJudge.Judge(name, [name + ".mp4"]));
 
     [Theory]
@@ -38,6 +40,7 @@ public class TitleTests
 
     [Theory]
     [InlineData("Red Dress")]
+    [InlineData("Decrypted Secrets")]
     [InlineData("Susan Rose - A Day at the Beach")]
     [InlineData("Urlaub")]
     [InlineData("Grüße aus Köln")]
@@ -85,6 +88,9 @@ public class TitleTests
     [InlineData("Susan Rose - Red Dress - 720p", "Susan Rose - Red Dress")]
     [InlineData("Dr. Strange vol. 2", "Dr. Strange vol. 2")]
     [InlineData("aB3kf9QzLm", null)]
+    [InlineData("decrypt_2026-09-15-01_793765_decrypted_output", null)]
+    [InlineData("decrypt_793765_red_dress_decrypted_output", "Red Dress")]
+    [InlineData("red_dress_part_2", "Red Dress Part 2")]
     [InlineData("VID_20210503_142233", null)]
     public void Tidies(string name, string? expected) => Assert.Equal(expected, Suggestions.Tidy(name));
 

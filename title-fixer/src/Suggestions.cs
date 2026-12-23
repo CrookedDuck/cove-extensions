@@ -147,6 +147,8 @@ public static partial class Suggestions
             text = Regex.Replace(text, @"(?<=[\p{L}\p{Nd}])-(?=[\p{L}\p{Nd}])", " ");
         text = CamelBoundary().Replace(text, " ");
         text = Chunk().Replace(text, m => TitleJudge.IsTechnical(m.Value) || TitleJudge.IsNoise(m.Value) ? "" : m.Value);
+        if (!spaced)
+            text = ToolEnds(text);
         text = Regex.Replace(text, @"\(\s*\)|\[\s*\]|\{\s*\}", " ");
         text = WordSplitter.Default.SplitText(text);
         text = Dashes().Replace(text, m => m.Value.Contains(',') ? "," : " -");
@@ -155,6 +157,24 @@ public static partial class Suggestions
             return null;
         return !text.Any(char.IsLower) || !text.Any(char.IsUpper) ? Capitalise(text) : text;
     }
+
+    /// <summary>Drops what a tool put around the name, long numbers included: "decrypt 793765 Red Dress decrypted output".</summary>
+    private static string ToolEnds(string text)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        static bool Drop(string word) => TitleJudge.IsEmpty(word) || (word.Length >= 5 && word.All(char.IsDigit));
+        // "Final" or "part" alone at an end can belong to the title, so only names a tool has marked are cut.
+        if (!words.Any(w => ToolMarks().IsMatch(w)))
+            return text;
+        while (words.Count > 0 && Drop(words[0]))
+            words.RemoveAt(0);
+        while (words.Count > 0 && Drop(words[^1]))
+            words.RemoveAt(words.Count - 1);
+        return string.Join(' ', words);
+    }
+
+    [GeneratedRegex("^(?:output|(?:en|de)crypt(?:ed)?|(?:en|de|trans)coded?|convert(?:ed)?|compressed|processed|remuxed|merged)$", RegexOptions.IgnoreCase)]
+    private static partial Regex ToolMarks();
 
     /// <summary>Keeps "(Part 2)" and "(Director's Cut)", drops ids, resolutions, copy numbers and site names.</summary>
     private static bool KeepBracket(string inside)
