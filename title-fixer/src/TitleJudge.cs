@@ -44,6 +44,7 @@ public static partial class TitleJudge
         "img", "vid", "video", "videos", "dsc", "dscn", "dscf", "mov", "movie", "gopr", "gx", "gh", "pxl", "mvi", "mvimg", "clip", "scene",
         "file", "download", "untitled", "unnamed", "output", "videoplayback", "rpreplay", "final", "screen", "recording", "record", "whatsapp",
         "snapchat", "telegram", "trim", "copy", "sequence", "render", "export", "part", "new", "tmp", "temp", "source", "original", "full",
+        "decrypt", "decrypted", "encrypted", "encode", "encoded", "decoded", "convert", "converted", "transcoded", "compressed", "processed", "remuxed", "merged",
     };
 
     [GeneratedRegex(@"^(?:\d{3,4}[pi]|[248]k|uhd|fhd|qhd|hd|sd|hdr\d*|sdr|x26[45]|h26[45]|hevc|avc|av1|vp9|xvid|divx|aac\d*|ac3|dts|mp3|opus|flac|10bit|8bit|\d{2,3}fps|web|webdl|webrip|hdrip|bdrip|brrip|dvdrip|bluray|remux|hdtv|xxx|mp4|mkv|avi|wmv|m4v|webm|flv|mov|\d{3,4}x\d{3,4}|\d{3,5}kbps)$")]
@@ -61,6 +62,9 @@ public static partial class TitleJudge
     [GeneratedRegex(@"%[0-9A-Fa-f]{2}|\(\d{1,3}\)\s*$|[_\[\]{}]|\S\.\S+\.\S|\p{Ll}\p{Lu}\p{Ll}", RegexOptions.CultureInvariant)]
     private static partial Regex Clutter();
 
+    /// <summary>True for a word a camera or a tool put in the name.</summary>
+    public static bool IsEmpty(string word) => Empty.Contains(word.ToLowerInvariant());
+
     public static bool IsTechnical(string chunk) => Technical().IsMatch(chunk.ToLowerInvariant());
 
     /// <summary>The kind of title a video has, from its stored title and the names of its files.</summary>
@@ -75,15 +79,30 @@ public static partial class TitleJudge
         var fromFile = files.Any(f => Compact(StemOf(f)) == key || Compact(f) == key);
         if (fromFile)
             return Read(StripExtension(title, files));
-        // The file may have been renamed since; only a title that is plainly noise counts then.
-        return Chunk().Matches(title).Any(m => m.Length >= 8 && IsNoise(m.Value)) && Read(title) == TitleKind.Random
-            ? TitleKind.Random
-            : TitleKind.Own;
+        // The title has to look bad by itself then, whatever the file is called now.
+        return Read(title) switch
+        {
+            TitleKind.Random when LooksGenerated(title) => TitleKind.Random,
+            TitleKind.Untidy when !title.Trim().Contains(' ') && FileStyle().IsMatch(title) => TitleKind.Untidy,
+            _ => TitleKind.Own,
+        };
     }
 
-    /// <summary>True when the video needs someone to give it a title: it has none, or an unreadable or untidy one.</summary>
-    public static bool NeedsTitle(TitleKind kind, string? title) =>
-        kind is TitleKind.Random or TitleKind.Untidy || (kind == TitleKind.Clean && string.IsNullOrWhiteSpace(title));
+    // Titles such as "1917", "S.W.A.T." and "Krzysztof" have no readable words either, but people do type them.
+    private static bool LooksGenerated(string title)
+    {
+        var chunks = Chunk().Matches(title).Select(m => m.Value).ToList();
+        return Generated().IsMatch(title.Trim()) || chunks.Any(c => IsNoise(c) || IsEmpty(c));
+    }
+
+    [GeneratedRegex(@"_|\d{5}|^[a-z]{5,}$")]
+    private static partial Regex Generated();
+
+    [GeneratedRegex(@"_|%[0-9A-Fa-f]{2}|\S\.\S+\.\S")]
+    private static partial Regex FileStyle();
+
+    /// <summary>True when what Cove shows as the title is unreadable or untidy. A file name that reads well is fine.</summary>
+    public static bool NeedsTitle(TitleKind kind) => kind is TitleKind.Random or TitleKind.Untidy;
 
     public static string StemOf(string fileName)
     {
@@ -131,7 +150,6 @@ public static partial class TitleJudge
             return TitleKind.Random;
         var untidy = noise > 0 || technical || Clutter().IsMatch(name) || Site().IsMatch(name)
             || (words > 1 && !name.Contains(' '))
-            || (words > 1 && !name.Any(char.IsUpper) && name.Any(char.IsLower))
             || (words == 1 && name.Length >= 12 && !name.Contains(' ') && Lookup(name) == false);
         return untidy ? TitleKind.Untidy : TitleKind.Clean;
     }
@@ -148,7 +166,7 @@ public static partial class TitleJudge
             part = new Part(0, chunk.Length, 0, false);
         else
         {
-            var words = LetterRun().Matches(chunk).Select(m => m.Value).Where(w => !Empty.Contains(w.ToLowerInvariant()) && IsWord(w)).ToList();
+            var words = LetterRun().Matches(chunk).Select(m => m.Value).Where(w => !IsEmpty(w) && IsWord(w)).ToList();
             part = new Part(words.Sum(w => w.Length), 0, words.Count, false);
         }
         Remember(Parts, chunk, part, ref _parts);
