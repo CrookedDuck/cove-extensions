@@ -1,0 +1,17 @@
+{
+  "id": "io.github.crookedduck.pmvhaven-scraper",
+  "name": "PMVHaven Scraper",
+  "version": "0.1.0",
+  "description": "Gets a video's title, date, details, tags, performers, studio and cover from PMVHaven, by its URL, by a title search or by its perceptual hash. A port of the Stash community scraper.",
+  "author": "CrookedDuck",
+  "url": "https://github.com/CrookedDuck/cove-extensions/tree/main/pmvhaven-scraper",
+  "kind": "extension",
+  "categories": ["scrapers", "videos", "metadata"],
+  "minCoveVersion": "1.7.0",
+  "entryDll": "PmvHavenScraper.dll",
+  "dependencies": {},
+  "settings": [],
+  "tutorialTopics": [],
+  "sharedAssemblies": [],
+  "permissions": { "network": ["pmvhaven.com"], "scraperRuntime": [], "downloaderRuntime": [] }
+}
