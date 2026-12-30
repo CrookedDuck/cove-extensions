@@ -13,7 +13,7 @@ Each extension's settings tab names the Settings group it belongs in (`parentTab
 | Segment Count | My Settings, beneath Lists & Cards |
 | Send to Cadence | Extensions |
 
-The paths below give the patched layout. Title Fixer has no settings; it works from the Videos page.
+The paths below give the patched layout. Title Fixer has no settings; it works from the Videos page. PMVHaven Scraper has none either; it is listed with Cove's other scrapers.
 
 ## Cove player: fall back to a transcode instead of "Playback could not reconnect"
 
@@ -135,6 +135,28 @@ Install the .NET 10 SDK, Node.js with npm, and `zip`. From this repository root,
 ```
 
 Upload `timestamp-trade/artifacts/TimestampTrade.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Cove's server needs to reach `timestamp.trade`. Tests: `dotnet test timestamp-trade/tests` and `npm test --prefix timestamp-trade/frontend`. Set `TIMESTAMP_TRADE_URL` for Cove to use a stand-in for the site while testing.
+
+## PMVHaven Scraper
+
+**PMVHaven Scraper** gets a video's title, date, details, tags, performers, studio (the uploader), URL and cover from [PMVHaven](https://pmvhaven.com). It is a port of the [Stash community scraper](https://github.com/stashapp/CommunityScrapers/blob/master/scrapers/PMVHaven/PMVHaven.yml). Once installed, **PMVHaven** can be picked wherever Cove offers scrapers: **Scrape / Metadata…** in a video's ⋮ menu, and **Source** in the Tagger view.
+
+- **URL**: reads the video at a `pmvhaven.com/video/…` address. Cove also uses it by itself for videos that have such a URL, for example in Identify.
+- **Name**: searches the site by title and lists up to 20 results to pick from.
+- **Fragment**: uses the video's PMVHaven URL if it has one, and otherwise its perceptual hash, which also finds renamed and re-encoded files. Generate perceptual hashes in Cove first. Cove doesn't tell a scraper which video it is working on, only its title (or its file name when it has no title), so the hash is used only when no other video has the same one. Leave the title in the fragment as Cove filled it in.
+
+Requests are at least 0.3 seconds apart, and the scraper waits and tries again when the site says there were too many. Cove reads the page of every search result, so a search with 20 results takes about 6 seconds or more.
+
+The Stash file itself doesn't work in Cove: Cove leaves out its `queryURLReplace` step when scraping by URL, and takes `data.tags` for the name of a tag.
+
+### Build on Linux
+
+Install the .NET 10 SDK and `zip`. From this repository root, run:
+
+```sh
+./pmvhaven-scraper/package.sh
+```
+
+Upload `pmvhaven-scraper/artifacts/PmvHavenScraper.zip` through **Install from ZIP**. Needs Cove 1.7.0 or newer. Cove's server needs to reach `pmvhaven.com`. Tests: `dotnet test pmvhaven-scraper/tests`. Set `PMVHAVEN_URL` for Cove to use a stand-in for the site while testing.
 
 ## Segment Count
 
